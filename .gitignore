@@ -13,3 +13,7 @@ secrets/
 android/app/build/
 android/.gradle/
 android/local.properties
+
+# Build artifacts are never committed
+public/*.apk
+*.apk
