@@ -20,7 +20,10 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
   const copy = MEET_COPY[language];
   const [name, setName] = useState('');
   const [preferences, setPreferences] = useState(initialPrefs);
-  const [previewRequested, setPreviewRequested] = useState(false);
+  // Try both devices as soon as the gate opens so the student can see and
+  // hear themselves before joining. iOS may refuse without a tap; the card
+  // then offers an explicit retry instead of a silent empty preview.
+  const [previewRequested, setPreviewRequested] = useState(true);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [micStream, setMicStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState(false);
@@ -246,7 +249,13 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
                       />
                     </div>
                     <span className="w-16 text-end text-[10px] text-[var(--meet-faint)]">
-                      {micError ? copy.previewBlocked : micStream ? copy.speakingNow : copy.micOpening}
+                      {micError
+                        ? copy.previewBlocked
+                        : !micStream
+                          ? copy.micOpening
+                          : micLevel > 0.05
+                            ? copy.speakingNow
+                            : copy.mic}
                     </span>
                   </div>
                   <p className="mt-1.5 text-[10px] leading-relaxed text-[var(--meet-faint)]">
