@@ -1,0 +1,9 @@
+# Copy to cloudflared.yml after creating a named tunnel in Cloudflare (free).
+# Replace TUNNEL_UUID and credentials-file path, and set your hostname.
+tunnel: TUNNEL_UUID
+credentials-file: C:\Path\To\.cloudflared\TUNNEL_UUID.json
+
+ingress:
+  - hostname: livekit.your-domain.example
+    service: http://localhost:7880
+  - service: http_status:404

@@ -1,0 +1,339 @@
+rules_version = '2';
+
+// Sabeel Meet security rules.
+// Firebase carries signaling, presence, chat, moderation, admissions and board
+// strokes only. Media never touches Firebase. Every privilege below is checked
+// here — the React UI is never the authority.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function own(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function ownsResource(data) {
+      return signedIn() && data.ownerId == request.auth.uid;
+    }
+
+    function isAdmin() {
+      return signedIn() && (
+        request.auth.uid == 'M9voBtHHMDWIPCa7Ws1mrJvtuBb2'
+        || (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isTeacher() {
+      return signedIn() && (
+        isAdmin()
+        || (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher')
+      );
+    }
+
+    function roleOf(data) {
+      return data.get('role', 'Student');
+    }
+
+    function roomExists(room) {
+      return exists(/databases/$(database)/documents/rooms/$(room));
+    }
+
+    function roomData(room) {
+      return get(/databases/$(database)/documents/rooms/$(room)).data;
+    }
+
+    function isRoomOwner(room) {
+      return signedIn() && roomExists(room)
+        && roomData(room).ownerId == request.auth.uid;
+    }
+
+    function waitingEnabled(room) {
+      return roomExists(room)
+        && roomData(room).get('settings', {}).get('waitingEnabled', false) == true;
+    }
+
+    function approvalLive(data) {
+      // Approvals are valid for one teaching day; legacy approvals without
+      // expiresAt remain valid. A kick deletes the approval, so the TTL is
+      // only a safety net for stale approvals left in an old browser session.
+      return data.get('expiresAt', 0) == 0
+        || (data.get('expiresAt', 0) is int
+            && data.get('expiresAt', 0) > request.time.seconds() * 1000);
+    }
+
+    function approvedWaiting(room) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/meetRooms/$(room)/waiting/$(request.auth.uid))
+        && get(/databases/$(database)/documents/meetRooms/$(room)/waiting/$(request.auth.uid)).data.status == 'approved'
+        && approvalLive(get(/databases/$(database)/documents/meetRooms/$(room)/waiting/$(request.auth.uid)).data);
+    }
+
+    function canModerate(room) {
+      // Only the link owner and the main account are responsible. A global
+      // teacher role never bypasses another teacher's waiting room.
+      return isAdmin() || isRoomOwner(room);
+    }
+
+    function isPresenter(room) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/meetRooms/$(room)/participants/$(request.auth.uid))
+        && get(/databases/$(database)/documents/meetRooms/$(room)/participants/$(request.auth.uid)).data.get('presenter', false) == true;
+    }
+
+    // A room can be used when it has no waiting gate, the caller moderates it,
+    // or their waiting request is approved. Presence alone must not grant
+    // admission again after a kick resets the waiting request to "waiting".
+    function admitted(room) {
+      return signedIn() && (
+        !roomExists(room) || !waitingEnabled(room)
+        || canModerate(room) || approvedWaiting(room)
+      );
+    }
+
+    // Connectivity probe.
+    match /test/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Users: a user can edit their own profile but never escalate their role.
+    match /users/{uid} {
+      allow get: if own(uid) || isTeacher() || isAdmin();
+      allow list: if isAdmin();
+      allow create: if own(uid) && request.resource.data.ownerId == uid
+                      && roleOf(request.resource.data) == 'Student';
+      allow update: if (own(uid) && roleOf(request.resource.data) == roleOf(resource.data))
+                      || isAdmin();
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow read, write: if own(uid);
+      }
+      match /notes/{noteId} {
+        allow read: if own(uid);
+        allow create, update: if own(uid) && ownsResource(request.resource.data);
+        allow delete: if own(uid);
+      }
+    }
+
+    match /settings/{uid} {
+      allow read: if own(uid);
+      allow create, update: if own(uid) && ownsResource(request.resource.data);
+      allow delete: if own(uid);
+    }
+
+    // Fixed private rooms. Only staff can create/change a room; the slug never
+    // changes, so the invite link stays identical for every class.
+    match /rooms/{room} {
+      allow get: if signedIn();
+      allow list: if isTeacher() || isAdmin();
+      allow create: if isTeacher() && ownsResource(request.resource.data);
+      allow update, delete: if isRoomOwner(room) || isAdmin();
+    }
+
+    // Teacher applications and admin decisions.
+    match /teacherRequests/{uid} {
+      allow get: if own(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if own(uid) && request.resource.data.uid == uid
+                      && request.resource.data.status == 'pending';
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Recording permission is granted only by the main admin. A student can
+    // read only their own grant so the JaaS token worker can verify it with the
+    // student's Firebase token. Nobody can self-grant recording.
+    match /recordingGrants/{uid} {
+      allow get: if own(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.uid == uid
+        && request.resource.data.active is bool
+        && request.resource.data.approvedBy == request.auth.uid
+        && request.resource.data.expiresAt is int;
+      allow delete: if isAdmin();
+    }
+
+    match /auditLogs/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() || isTeacher();
+      allow update, delete: if false;
+    }
+
+    // Written only by the JaaS webhook using a service account (which bypasses
+    // rules). The admin UI can list and remove an entry; the browser can never
+    // forge a recording row or download link.
+    match /recordingLogs/{id} {
+      allow read: if isAdmin();
+      allow create, update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // P2P meeting data.
+    match /meetRooms/{room} {
+      allow read: if signedIn();
+
+      match /participants/{uid} {
+        allow read: if signedIn();
+        // Students may create only a plain student presence. Presenter and
+        // moderator flags can be granted only by the room owner/admin.
+        allow create: if own(uid) && request.resource.data.uid == uid && admitted(room)
+          && request.resource.data.get('role', 'student') in ['teacher', 'student']
+          && (request.resource.data.get('role', 'student') != 'teacher' || canModerate(room))
+          && (request.resource.data.get('moderator', false) == false || canModerate(room))
+          && (request.resource.data.get('presenter', false) == false || canModerate(room));
+        // Self-updates are a strict whitelist. A student can never rewrite
+        // role/presenter/moderator/uid through its own presence document.
+        allow update: if (own(uid) && admitted(room)
+                          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                            'micOn', 'cameraOn', 'raisedHand', 'lastSeen', 'screenSharing',
+                            'appHidden'
+                          ])
+                          && (resource.data.get('presenter', false) == true
+                              || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['screenSharing'])))
+                      || (canModerate(room) && request.resource.data.uid == uid);
+        allow delete: if own(uid) || canModerate(room);
+      }
+
+      // Durable lesson history for the admin attendance CSV. Students may
+      // write only their own row and never rewrite identity or join time.
+      match /attendance/{uid} {
+        allow read: if signedIn();
+        allow create: if own(uid)
+          && request.resource.data.uid == uid
+          && request.resource.data.joinedAt is int;
+        allow update: if own(uid)
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.joinedAt == resource.data.joinedAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'role', 'roomSlug', 'lastSeen', 'leftAt', 'awayPeriods', 'awayMs'
+          ]);
+        allow delete: if false;
+      }
+
+      match /waiting/{uid} {
+        allow get: if own(uid) || canModerate(room);
+        allow list: if canModerate(room);
+        allow create: if own(uid) && roomExists(room)
+                        && request.resource.data.uid == uid
+                        && request.resource.data.status == 'waiting'
+                        && request.resource.data.name is string;
+        allow update: if (own(uid)
+                          && request.resource.data.status in ['waiting', 'cancelled'])
+                      || (canModerate(room)
+                          && request.resource.data.status in ['approved', 'rejected']);
+        allow delete: if own(uid) || canModerate(room);
+      }
+
+      match /signals/{signalId} {
+        allow read: if signedIn() && (resource.data.to == request.auth.uid
+                      || resource.data.from == request.auth.uid);
+        allow create: if admitted(room) && request.resource.data.from == request.auth.uid;
+        // Only the recipient deletes a delivered signal. The sender must not
+        // be able to remove an offer before the recipient has processed it.
+        allow delete: if signedIn() && resource.data.to == request.auth.uid;
+      }
+
+      match /messages/{messageId} {
+        allow read: if signedIn();
+        // sender must match the caller's verified presence name, so a student
+        // cannot impersonate the teacher in chat.
+        allow create: if admitted(room)
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.sender is string
+          && request.resource.data.sender.size() <= 100
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 1000
+          && request.resource.data.at is int
+          && request.resource.data.sender
+              == get(/databases/$(database)/documents/meetRooms/$(room)/participants/$(request.auth.uid)).data.get('name', '');
+        allow update, delete: if false;
+      }
+
+      match /commands/{commandId} {
+        allow read: if signedIn() && (resource.data.to == 'all'
+                      || resource.data.to == request.auth.uid);
+        allow create: if canModerate(room) && request.resource.data.from == request.auth.uid;
+        // A target must not erase a kick/mute command before the rest of the
+        // class receives it. Recipients may clean it up a few seconds later.
+        allow delete: if signedIn() && (
+          resource.data.from == request.auth.uid
+          || canModerate(room)
+          || (resource.data.to == request.auth.uid
+              && resource.data.createdAt is int
+              && request.time.seconds() * 1000 > resource.data.createdAt + 3000)
+        );
+      }
+
+      match /reactions/{reactionId} {
+        allow read: if signedIn();
+        allow create: if admitted(room)
+                        && request.resource.data.from == request.auth.uid
+                        && request.resource.data.emoji in ['👏', '❤️', '😂', '😮', '🎉', '👍', '🤔', '✋'];
+        // Auto-cleanup may delete an expired emoji, and a sender may undo
+        // their own emoji immediately; nobody else can delete a live emoji.
+        allow delete: if signedIn()
+                        && (resource.data.from == request.auth.uid
+                            || canModerate(room)
+                            || (resource.data.expiresAt is int
+                                && request.time.seconds() * 1000 > resource.data.expiresAt));
+        allow update: if false;
+      }
+
+      match /board/{strokeId} {
+        allow read: if signedIn();
+        // Editing is teacher/owner or an explicitly granted presenter. A plain
+        // student can watch the shared board but cannot write to it.
+        allow create: if admitted(room)
+                        && request.resource.data.author == request.auth.uid
+                        && (canModerate(room) || isPresenter(room));
+        allow update: if false;
+        // Undo removes only your own stroke; clear-all is owner/admin only.
+        allow delete: if signedIn()
+                        && (canModerate(room)
+                            || (isPresenter(room) && resource.data.author == request.auth.uid));
+      }
+
+      match /boardMeta/{id} {
+        allow read: if signedIn();
+        allow create, update: if canModerate(room);
+        allow delete: if false;
+      }
+    }
+
+    // Original Sabeel workspace collections.
+    match /classes/{id} {
+      allow read: if ownsResource(resource.data);
+      allow create, update: if ownsResource(request.resource.data);
+      allow delete: if ownsResource(resource.data);
+    }
+    match /meetings/{id} {
+      allow read: if ownsResource(resource.data);
+      allow create, update: if ownsResource(request.resource.data);
+      allow delete: if ownsResource(resource.data);
+    }
+    match /teachers/{id} {
+      allow read: if ownsResource(resource.data);
+      allow create, update: if ownsResource(request.resource.data);
+      allow delete: if ownsResource(resource.data);
+    }
+    match /students/{id} {
+      allow read: if ownsResource(resource.data);
+      allow create, update: if ownsResource(request.resource.data);
+      allow delete: if ownsResource(resource.data);
+    }
+    match /notifications/{id} {
+      allow read: if ownsResource(resource.data);
+      allow create, update: if ownsResource(request.resource.data);
+      allow delete: if ownsResource(resource.data);
+    }
+  }
+}

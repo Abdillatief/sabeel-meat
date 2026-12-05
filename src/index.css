@@ -1,0 +1,438 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    --font-arabic-display: 'Cairo', 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-arabic-sans: 'Cairo', 'IBM Plex Sans Arabic', 'DM Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --bg-canvas: #F7FAFC;
+    --bg-surface: #FFFFFF;
+    --bg-subtle: #EEF4F9;
+    --border-hairline: #E3EAF2;
+    --accent-primary: #8FD3FF;
+    --shadow-soft: 0 2px 12px -2px rgba(11, 15, 21, 0.045), 0 1px 3px rgba(11, 15, 21, 0.025);
+
+    /* Meeting room tokens: every control follows the app theme, including
+       the full-screen lesson which used to be permanently dark. */
+    /* A quiet, neutral room palette: one accent, hairline borders, flat
+       surfaces. No gradients, glows or ambient motion behind the video. */
+    --meet-canvas: #F5F6F8;
+    --meet-surface: #FFFFFF;
+    --meet-surface-2: #F0F2F5;
+    --meet-float: rgba(255, 255, 255, 0.96);
+    --meet-text: #14181D;
+    --meet-muted: #565F6B;
+    --meet-faint: #8A929E;
+    --meet-line: rgba(20, 24, 29, 0.09);
+    --meet-line-strong: rgba(20, 24, 29, 0.16);
+    --meet-hover: rgba(20, 24, 29, 0.05);
+    --meet-accent: #8FD3FF;
+    --meet-accent-text: #0C6C93;
+    --meet-accent-line: rgba(12, 108, 147, 0.28);
+    --meet-accent-wash: rgba(12, 108, 147, 0.08);
+    --meet-tile: #E7EAEE;
+    --meet-radius: 12px;
+    --meet-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 24px -12px rgba(16, 24, 40, 0.18);
+  }
+
+  .dark {
+    --bg-canvas: #121212;
+    --bg-surface: #1A1A1A;
+    --bg-subtle: #222222;
+    --border-hairline: rgba(255, 255, 255, 0.08);
+    --accent-primary: #8FD3FF;
+    --shadow-soft: 0 4px 20px -4px rgba(0, 0, 0, 0.45);
+
+    --meet-canvas: #0D0F12;
+    --meet-surface: #16191D;
+    --meet-surface-2: #1D2126;
+    --meet-float: rgba(13, 15, 18, 0.96);
+    --meet-text: #EEF1F4;
+    --meet-muted: #A3ACB8;
+    --meet-faint: #737D89;
+    --meet-line: rgba(255, 255, 255, 0.09);
+    --meet-line-strong: rgba(255, 255, 255, 0.16);
+    --meet-hover: rgba(255, 255, 255, 0.05);
+    --meet-accent: #8FD3FF;
+    --meet-accent-text: #8FD3FF;
+    --meet-accent-line: rgba(143, 211, 255, 0.26);
+    --meet-accent-wash: rgba(143, 211, 255, 0.08);
+    --meet-tile: #17191D;
+    --meet-radius: 12px;
+    --meet-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 28px -16px rgba(0, 0, 0, 0.7);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html[dir='rtl'] {
+    font-family: var(--font-arabic-sans);
+  }
+
+  .dark html[dir='ltr'] body {
+    letter-spacing: 0.005em;
+  }
+
+  html[dir='rtl'] body {
+    letter-spacing: 0;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  html[dir='rtl'] h1,
+  html[dir='rtl'] h2,
+  html[dir='rtl'] h3,
+  html[dir='rtl'] h4,
+  html[dir='rtl'] .font-display {
+    font-family: var(--font-arabic-display);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.sabeel-card {
+  background-color: var(--bg-surface);
+  border-radius: 18px;
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-soft);
+}
+
+/* Meeting tiles are a flat surface, not a decorative gradient. */
+.sabeel-tile-surface {
+  background-image: none;
+  background-color: var(--meet-tile);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Sabeel animated reactions — rises, drifts, fades. Respects reduced motion. */
+@keyframes sabeel-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.6) rotate(-8deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.12) rotate(4deg);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--reaction-drift, 0px), -230px, 0) scale(1.35) rotate(-6deg);
+  }
+}
+
+.sabeel-reaction {
+  animation: sabeel-float 2.6s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35));
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
+
+/* ── Sabeel motion system ──────────────────────────────────────────────────
+   Small, purposeful animations for the live room. All of them inherit the
+   reduced-motion override above, and all colours stay inside the Sabeel
+   Baby-Blue / matte-black identity. */
+
+@keyframes sabeel-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sabeel-pop-in {
+  0% { opacity: 0; transform: translateY(8px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sabeel-slide-up {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sabeel-tile-in {
+  from { opacity: 0; transform: scale(0.84) translateY(16px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* A new participant is announced by a brief baby-blue wash on their tile. */
+@keyframes sabeel-tile-flash {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes sabeel-ring {
+  0% { box-shadow: 0 0 0 0 rgba(143, 211, 255, 0.55); }
+  70% { box-shadow: 0 0 0 12px rgba(143, 211, 255, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(143, 211, 255, 0); }
+}
+
+@keyframes sabeel-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes sabeel-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes sabeel-wave {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes sabeel-badge-pop {
+  0% { transform: scale(0.96); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Ambient light that slowly drifts behind the room — keeps the stage feeling
+   alive without ever covering content or distracting from video. */
+@keyframes sabeel-aurora {
+  0%   { transform: translate3d(-12%, -8%, 0) scale(1);    opacity: 0.55; }
+  50%  { transform: translate3d(14%, 10%, 0) scale(1.25);  opacity: 0.9; }
+  100% { transform: translate3d(-12%, -8%, 0) scale(1);    opacity: 0.55; }
+}
+
+@keyframes sabeel-aurora-alt {
+  0%   { transform: translate3d(10%, 12%, 0) scale(1.15);  opacity: 0.5; }
+  50%  { transform: translate3d(-16%, -10%, 0) scale(0.95); opacity: 0.85; }
+  100% { transform: translate3d(10%, 12%, 0) scale(1.15);  opacity: 0.5; }
+}
+
+@keyframes sabeel-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(143, 211, 255, 0.3), 0 0 12px rgba(143, 211, 255, 0.15); }
+  50%      { box-shadow: 0 0 0 5px rgba(143, 211, 255, 0), 0 0 22px rgba(143, 211, 255, 0.35); }
+}
+
+@keyframes sabeel-float-soft {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-4px); }
+}
+
+@keyframes sabeel-live-line {
+  0%   { transform: scaleX(0.2); opacity: 0.4; }
+  50%  { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(0.2); opacity: 0.4; }
+}
+
+.sabeel-fade-in { animation: sabeel-fade-in 220ms ease-out both; }
+.sabeel-pop-in { animation: sabeel-pop-in 180ms ease-out both; }
+.sabeel-slide-up { animation: sabeel-slide-up 180ms ease-out both; }
+.sabeel-tile-in { animation: sabeel-tile-in 220ms ease-out both; }
+
+/* Camera tiles are shown the way a person sees themselves in a mirror. */
+.sabeel-mirror { transform: scaleX(-1); }
+
+.sabeel-tile-in::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--meet-accent-wash);
+  animation: sabeel-tile-flash 520ms ease-out both;
+}
+.sabeel-ring { animation: sabeel-ring 1.8s ease-out infinite; }
+.sabeel-breathe { animation: sabeel-breathe 2.4s ease-in-out infinite; }
+.sabeel-badge-pop { animation: sabeel-badge-pop 180ms ease-out both; }
+.sabeel-glow { animation: sabeel-glow 2.6s ease-in-out infinite; }
+.sabeel-float-soft { animation: sabeel-float-soft 3.4s ease-in-out infinite; }
+
+/* Ambient aurora layers behind the meeting stage. */
+.sabeel-aurora-a,
+.sabeel-aurora-b {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(70px);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.sabeel-aurora-a {
+  width: 42vmax;
+  height: 42vmax;
+  inset-inline-start: -10%;
+  top: -22%;
+  background: rgba(143, 211, 255, 0.9);
+  animation: sabeel-aurora 16s ease-in-out infinite;
+}
+
+.sabeel-aurora-b {
+  width: 34vmax;
+  height: 34vmax;
+  inset-inline-end: -12%;
+  bottom: -24%;
+  background: rgba(143, 211, 255, 0.55);
+  animation: sabeel-aurora-alt 19s ease-in-out infinite;
+}
+
+/* Toolbar controls enter one after another instead of snapping in at once. */
+.sabeel-stagger > * {
+  animation: sabeel-pop-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.sabeel-stagger > *:nth-child(1) { animation-delay: 20ms; }
+.sabeel-stagger > *:nth-child(2) { animation-delay: 50ms; }
+.sabeel-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.sabeel-stagger > *:nth-child(4) { animation-delay: 110ms; }
+.sabeel-stagger > *:nth-child(5) { animation-delay: 140ms; }
+.sabeel-stagger > *:nth-child(6) { animation-delay: 170ms; }
+.sabeel-stagger > *:nth-child(7) { animation-delay: 200ms; }
+.sabeel-stagger > *:nth-child(8) { animation-delay: 230ms; }
+.sabeel-stagger > *:nth-child(9) { animation-delay: 260ms; }
+.sabeel-stagger > *:nth-child(n+10) { animation-delay: 290ms; }
+
+.sabeel-live-line {
+  transform-origin: center;
+  animation: sabeel-live-line 2.2s ease-in-out infinite;
+}
+
+.sabeel-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    transparent 20%,
+    rgba(143, 211, 255, 0.14) 45%,
+    transparent 70%
+  );
+  background-size: 200% 100%;
+  animation: sabeel-shimmer 2.2s linear infinite;
+}
+
+.sabeel-wave span {
+  display: inline-block;
+  width: 3px;
+  height: 12px;
+  margin-inline: 1px;
+  border-radius: 999px;
+  background: #8FD3FF;
+  transform-origin: center;
+  animation: sabeel-wave 900ms ease-in-out infinite;
+}
+
+.sabeel-wave span:nth-child(2) { animation-delay: 120ms; }
+.sabeel-wave span:nth-child(3) { animation-delay: 240ms; }
+.sabeel-wave span:nth-child(4) { animation-delay: 360ms; }
+
+/* Audio-level bars over the tile of the participant currently speaking. */
+.sabeel-speaker-bar {
+  transform-origin: bottom;
+  animation: sabeel-wave 520ms ease-in-out infinite;
+}
+
+.sabeel-speaking-ring {
+  box-shadow: 0 0 0 2px rgba(143, 211, 255, 0.9), 0 0 18px rgba(143, 211, 255, 0.45);
+}
+
+/* Android PiP is a genuinely small window: tighten the same meeting UI. */
+.sabeel-native-pip .sabeel-stagger {
+  gap: 0.35rem;
+  padding-block: 0.35rem;
+}
+
+.sabeel-native-pip .sabeel-stagger button {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.sabeel-native-pip .sabeel-stagger svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Buttons feel responsive on touch as well as mouse. */
+.sabeel-tap {
+  transition: transform 140ms ease, background-color 140ms ease,
+    border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.sabeel-tap:active { transform: scale(0.98); }
+
+/* Touch screens get comfortable tap targets without inflating the desktop bar. */
+@media (pointer: coarse) {
+  .sabeel-stagger button { min-width: 44px; min-height: 44px; }
+  .sabeel-native-pip .sabeel-stagger button { min-width: 36px; min-height: 36px; }
+}
+
+/* ── Calm room chrome ────────────────────────────────────────────────────
+   The lesson surface stays quiet: no drifting aurora, no glow loops, no
+   tile flashes. Only short, functional transitions remain. */
+.sabeel-aurora-a,
+.sabeel-aurora-b,
+.sabeel-tile-in::after,
+.sabeel-tile-in {
+  display: none;
+}
+
+.sabeel-glow,
+.sabeel-breathe,
+.sabeel-float-soft,
+.sabeel-ring,
+.sabeel-live-line,
+.sabeel-wave span,
+.sabeel-shimmer {
+  animation: none;
+}
+
+.sabeel-stagger > * {
+  animation: none;
+}
+
+.sabeel-speaking-ring {
+  box-shadow: 0 0 0 1.5px var(--meet-accent-line);
+}
+
+/* Notched phones: keep controls clear of the home indicator. */
+.sabeel-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.sabeel-safe-top {
+  top: max(0.75rem, env(safe-area-inset-top));
+}

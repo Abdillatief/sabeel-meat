@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sabeelacademy.meet",
+      "sha256_cert_fingerprints": [
+        "72:EF:4A:68:EF:9C:27:38:1D:55:64:FA:85:F1:7B:92:9E:70:4B:94:A1:57:F6:13:D6:B2:AD:CE:23:FB:F4:F5"
+      ]
+    }
+  }
+]

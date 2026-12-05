@@ -1,0 +1,31 @@
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/meet/*
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/app
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/index.html
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+  Service-Worker-Allowed: /
+
+/icon-*.png
+  Cache-Control: public, max-age=0, must-revalidate
+
+/sabeel-meet.apk
+  Content-Type: application/vnd.android.package-archive
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Permissions-Policy: camera=*, microphone=*, display-capture=*, fullscreen=*

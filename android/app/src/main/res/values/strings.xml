@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">سبيل ميت</string>
+    <string name="title_activity_main">سبيل ميت</string>
+    <string name="package_name">com.sabeelacademy.meet</string>
+    <string name="custom_url_scheme">com.sabeelacademy.meet</string>
+</resources>

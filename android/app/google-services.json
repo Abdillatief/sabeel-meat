@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "96639436999",
+    "firebase_url": "https://sabeel-meet-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "sabeel-meet",
+    "storage_bucket": "sabeel-meet.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:96639436999:android:03062afda1d945f96e56e2",
+        "android_client_info": {
+          "package_name": "com.sabeelacademy.meet"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "96639436999-gcbak2vp7k5r0c9ptg1kocobdgbsegv3.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.sabeelacademy.meet",
+            "certificate_hash": "d71990435ee76aa107e34ad9088887c4e007af1f"
+          }
+        },
+        {
+          "client_id": "96639436999-1pijnjan5r2m5p0ol410ld21aqkfvnch.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCYfd5zA0B4YrcXVstlEmyGko96LTSgCtk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "96639436999-1pijnjan5r2m5p0ol410ld21aqkfvnch.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,10 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "sabeel-jaas-token",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-14",
+  "vars": {
+    "SABEEL_PUBLIC_ORIGIN": "https://sabeel-meat.sabeelacademy8.workers.dev",
+    "FIREBASE_PROJECT_ID": "sabeel-meet"
+  }
+}

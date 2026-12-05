@@ -1,0 +1,12 @@
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: sabeel-livekit
+    command: --config /etc/livekit.yaml
+    restart: unless-stopped
+    ports:
+      - "7880:7880"       # signaling (HTTP/WebSocket)
+      - "7881:7881"       # WebRTC over TCP fallback
+      - "50000-50010:50000-50010/udp"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
