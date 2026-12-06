@@ -1099,9 +1099,19 @@ export function useP2PMeeting({
           }).catch(() => undefined);
         })();
 
+        let attendanceBeats = 0;
         const touchPresence = () => {
           if (uidRef.current && !leavingRef.current) {
             void updateMyDoc({ lastSeen: Date.now() }).catch(() => undefined);
+            // The attendance report treats a stale lastSeen as "disconnected",
+            // so refresh it every 30s without tripling lesson writes.
+            if (attendanceBeats++ % 3 === 0) {
+              void setDoc(
+                doc(db, 'meetRooms', roomName, 'attendance', uidRef.current),
+                { lastSeen: Date.now() },
+                { merge: true }
+              ).catch(() => undefined);
+            }
           }
         };
         touchPresenceRef.current = touchPresence;
