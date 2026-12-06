@@ -51,7 +51,23 @@ interface AccessResult {
   setRoomLock: (locked: boolean) => Promise<void>;
   cancelRequest: () => Promise<void>;
   requestAgain: () => Promise<void>;
+  /** Retries guest sign-in after an auth/network failure, or the request itself. */
+  retryEntry: () => Promise<void>;
   sendBackToWaiting: () => Promise<void>;
+}
+
+/** Anonymous sign-in failures need their own message, not "room taken". */
+function friendlyAuthError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = (error as { code?: string } | null)?.code || '';
+  const raw = `${code} ${message}`;
+  if (/operation-not-allowed|admin-restricted-operation|anonymous/i.test(raw)) {
+    return 'الدخول باسم مقفول من إعدادات Firebase (تسجيل الزوار/Anonymous غير مفعّل). اطلب من المعلم تفعيله ثم حاول تاني.';
+  }
+  if (/network|offline|unavailable|timeout|failed to fetch/i.test(raw)) {
+    return 'مفيش اتصال سليم بالإنترنت. راجع الشبكة وحاول تاني.';
+  }
+  return message || 'تعذّر تجهيز الدخول. حاول تاني.';
 }
 
 function readWaiting(data: Record<string, unknown>, uid: string): WaitingEntry {
@@ -82,6 +98,8 @@ export function useRoomAccess(roomSlug: string, displayName: string, enabled = t
   const [queue, setQueue] = useState<WaitingEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [recreateTick, setRecreateTick] = useState(0);
+  // A failed guest sign-in must be retryable without a full page reload.
+  const [authAttempt, setAuthAttempt] = useState(0);
   const creatingRef = useRef(false);
   const recreateTimerRef = useRef(0);
   // A kicked student's approval is deleted; do not silently recreate it in the
@@ -129,13 +147,13 @@ export function useRoomAccess(roomSlug: string, displayName: string, enabled = t
         if (!nextUid) throw new Error('تعذّر إنشاء هوية الدخول');
         await apply(nextUid);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) setError(friendlyAuthError(err));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isDemo, enabled, authUid, user?.role]);
+  }, [isDemo, enabled, authUid, user?.role, authAttempt]);
 
   useEffect(() => {
     if (isDemo || !enabled || !uid) return;
@@ -319,6 +337,17 @@ export function useRoomAccess(roomSlug: string, displayName: string, enabled = t
     }
   }, [me, requestAgain]);
 
+  const retryEntry = useCallback(async () => {
+    // No identity yet: the guest sign-in failed, so retry that first instead
+    // of writing a waiting request that needs a uid.
+    if (!uid) {
+      setError(null);
+      setAuthAttempt((value) => value + 1);
+      return;
+    }
+    await requestAgain();
+  }, [requestAgain, uid]);
+
   const sendBackToWaiting = useCallback(async () => {
     if (!uid) return;
     await setDoc(
@@ -369,6 +398,7 @@ export function useRoomAccess(roomSlug: string, displayName: string, enabled = t
     setRoomLock,
     cancelRequest,
     requestAgain,
+    retryEntry,
     sendBackToWaiting,
   };
 }

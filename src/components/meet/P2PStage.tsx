@@ -304,6 +304,19 @@ export function P2PStage({
     };
   }, []);
 
+  // STUN alone cannot connect symmetric NAT / filtered mobile networks. When a
+  // peer is present but never connects, explain the network instead of just
+  // spinning forever.
+  const [slowConnect, setSlowConnect] = useState(false);
+  useEffect(() => {
+    if (participants.length <= 1 || peerConnected !== false) {
+      setSlowConnect(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowConnect(true), 20000);
+    return () => window.clearTimeout(timer);
+  }, [participants.length, peerConnected]);
+
   const sharer = participants.find((person) => person.screenStream);
   const cameraPresentation = sharer
     ? sharer.presentationSource === 'camera'
@@ -455,10 +468,22 @@ export function P2PStage({
           )}
         </div>
 
-        {peerConnected === false && (
+        {participants.length > 1 && peerConnected === false && (
           <div className="flex items-center justify-center gap-2 text-[11px] font-medium text-[var(--meet-muted)]">
             <Loader2 className="h-3 w-3 animate-spin" />
             {copy.connecting}
+          </div>
+        )}
+
+        {slowConnect && (
+          <div className="mx-auto max-w-md rounded-[10px] border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-center text-[11px] font-medium leading-relaxed text-amber-700 dark:text-amber-300">
+            {copy.networkSlow}
+          </div>
+        )}
+
+        {participants.length > 8 && (
+          <div className="mx-auto max-w-md rounded-[10px] border border-[var(--meet-line-strong)] bg-[var(--meet-surface)] px-3 py-2 text-center text-[11px] font-medium leading-relaxed text-[var(--meet-muted)]">
+            {copy.tooManyParticipants}
           </div>
         )}
 

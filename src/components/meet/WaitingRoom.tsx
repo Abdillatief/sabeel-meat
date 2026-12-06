@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Loader2, LogOut, RefreshCw } from 'lucide-react';
 import { MEET_COPY } from './copy';
 import { MeetBrand } from './MeetBrand';
@@ -8,6 +9,11 @@ interface WaitingRoomProps {
   roomTitle: string;
   rejected: boolean;
   error?: string | null;
+  /** Overrides the default title/hint, e.g. an auth failure instead of a rejection. */
+  title?: string;
+  hint?: string;
+  /** When the student asked to join, so a long wait is visible. */
+  requestedAt?: number;
   onCancel: () => void;
   onRetry: () => void;
 }
@@ -19,10 +25,24 @@ export function WaitingRoom({
   roomTitle,
   rejected,
   error,
+  title,
+  hint,
+  requestedAt,
   onCancel,
   onRetry,
 }: WaitingRoomProps) {
   const copy = MEET_COPY[language];
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const waitedMinutes =
+    !rejected && requestedAt && requestedAt > 0
+      ? Math.max(0, Math.floor((now - requestedAt) / 60000))
+      : 0;
   return (
     <div className="flex h-dvh flex-col bg-[var(--meet-canvas)] text-[var(--meet-text)]">
       <header className="flex items-center justify-between border-b border-[var(--meet-line)] px-5 py-4">
@@ -51,11 +71,16 @@ export function WaitingRoom({
             {roomTitle}
           </p>
           <h1 className="mt-2 font-display text-xl font-bold">
-            {rejected ? copy.entryRejected : copy.waitingTitle}
+            {title || (rejected ? copy.entryRejected : copy.waitingTitle)}
           </h1>
           <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-[var(--meet-muted)]">
-            {rejected ? copy.entryRejectedHint : copy.waitingHint}
+            {hint || (rejected ? copy.entryRejectedHint : copy.waitingHint)}
           </p>
+          {waitedMinutes > 0 && (
+            <p className="mt-1.5 text-[11px] tabular-nums text-[var(--meet-faint)]">
+              {copy.waitingSince} {waitedMinutes} {copy.minutesShort}
+            </p>
+          )}
           {error && <p className="mt-3 text-[11px] text-red-300">{error}</p>}
           {rejected ? (
             <button

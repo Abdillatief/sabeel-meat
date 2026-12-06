@@ -14,7 +14,6 @@ import {
   DoorOpen,
   Bell,
   AlertCircle,
-  Download,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { Discipline, SessionType } from '../types';
@@ -31,7 +30,6 @@ import { Modal } from '../components/ui/Modal';
 import { DashboardSkeleton } from '../components/ui/Skeleton';
 import { PageTransition } from '../components/ui/PageTransition';
 import { toMeetPath } from '../services/jitsi/config';
-import { isRunningInApp } from '../services/appEnvironment';
 
 const DISCIPLINES: Discipline[] = [
   'Computer Science',
@@ -77,7 +75,6 @@ export function DashboardPage() {
     t,
   } = useApp();
   const navigate = useNavigate();
-  const runningInApp = isRunningInApp();
 
   const todayIso = getTodayIsoDate();
 
@@ -322,16 +319,6 @@ export function DashboardPage() {
             >
               {t.dashboard.joinLiveMeeting}
             </Button>
-          )}
-          {!runningInApp && (
-            <a
-              href="/sabeel-meet.apk"
-              download="sabeel-meet.apk"
-              className="inline-flex items-center justify-center whitespace-nowrap shrink-0 min-h-[40px] px-4 py-2.5 text-sm rounded-[12px] gap-2 bg-[#8FD3FF] hover:bg-[#a9e0ff] text-[#121212] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#69B6FF] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0B0F15] cursor-pointer"
-            >
-              <Download className="w-4 h-4" aria-hidden="true" />
-              {language === 'ar' ? 'تحميل APK' : 'Download APK'}
-            </a>
           )}
         </div>
       </div>
@@ -686,29 +673,6 @@ export function DashboardPage() {
                     </div>
                     <ArrowUpRight className="w-4 h-4 text-slate-400 shrink-0 rtl:-scale-x-100" />
                   </button>
-
-                  {!runningInApp && (
-                    <a
-                      href="/sabeel-meet.apk"
-                      download="sabeel-meet.apk"
-                      className="w-full flex items-center justify-between p-3.5 rounded-[12px] bg-[#8FD3FF]/15 hover:bg-[#8FD3FF]/25 border border-[#8FD3FF]/30 text-start transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#69B6FF]"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <Download className="w-4 h-4 text-[#1D74CE] dark:text-[#8FD3FF] shrink-0" />
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#0B0F15] dark:text-white truncate">
-                            {language === 'ar' ? 'تحميل APK أندرويد' : 'Download Android APK'}
-                          </p>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                            {language === 'ar'
-                              ? 'ثبّت سبيل بضغطة واحدة من المتصفح'
-                              : 'Install Sabeel in one tap from the browser'}
-                          </p>
-                        </div>
-                      </div>
-                      <ArrowUpRight className="w-4 h-4 text-[#1D74CE] dark:text-[#8FD3FF] shrink-0 rtl:-scale-x-100" />
-                    </a>
-                  )}
 
                   {classes.length > 0 && (
                     <button

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Loader2, Mic, MicOff, Video, VideoOff } from 'lucide-react';
+import { ArrowRight, Loader2, Mic, MicOff, MoveRight, TriangleAlert, Video, VideoOff } from 'lucide-react';
 import type { LanguageCode } from '../../services/jitsi/types';
 import type { JoinPreferences } from '../../services/meetingPreferences';
+import { isIOS, isInAppBrowser, isSecureMediaContext } from '../../services/mediaSupport';
 import { MEET_COPY } from './copy';
 import { MeetBrand } from './MeetBrand';
 import { playSound } from '../../services/sound';
@@ -18,12 +19,18 @@ interface JoinGateProps {
 /** The only screen shown before the media room is created. */
 export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSubmit }: JoinGateProps) {
   const copy = MEET_COPY[language];
+  const insecureContext = !isSecureMediaContext();
+  const inAppBrowser = isInAppBrowser();
+  const ios = isIOS();
+
   const [name, setName] = useState('');
   const [preferences, setPreferences] = useState(initialPrefs);
-  // Try both devices as soon as the gate opens so the student can see and
-  // hear themselves before joining. iOS may refuse without a tap; the card
-  // then offers an explicit retry instead of a silent empty preview.
-  const [previewRequested, setPreviewRequested] = useState(true);
+  // iOS refuses getUserMedia before a real tap, so there the student starts the
+  // preview explicitly instead of seeing a failed permission prompt on load.
+  const [previewRequested, setPreviewRequested] = useState(!ios);
+  // Incrementing this re-runs the request even when previewRequested is already
+  // true — the old retry button only toggled a preference and never re-asked.
+  const [previewTick, setPreviewTick] = useState(0);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [micStream, setMicStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState(false);
@@ -31,80 +38,87 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
   const [micLevel, setMicLevel] = useState(0);
   const previewRef = useRef<HTMLVideoElement | null>(null);
 
-  // Devices are requested only after a real tap (iOS blocks getUserMedia on
-  // load) and one at a time, because phones refuse two simultaneous requests.
-  // Whatever the student sees and tests here is exactly what joins the room.
-  useEffect(() => {
-    if (!previewRequested || !preferences.micOn || !navigator.mediaDevices?.getUserMedia) {
-      setMicStream((current) => {
-        current?.getTracks().forEach((track) => track.stop());
-        return null;
-      });
-      return;
-    }
-    let cancelled = false;
-    let stream: MediaStream | null = null;
-    navigator.mediaDevices
-      .getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false,
-      })
-      .then((media) => {
-        if (cancelled) {
-          media.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        stream = media;
-        setMicError(false);
-        setMicStream(media);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setMicError(true);
-        setMicStream(null);
-      });
-    return () => {
-      cancelled = true;
-      stream?.getTracks().forEach((track) => track.stop());
-      setMicStream(null);
-    };
-  }, [previewRequested, preferences.micOn]);
+  const retryPreview = () => {
+    setPreviewRequested(true);
+    setPreviewTick((value) => value + 1);
+  };
 
+  // Camera first, then microphone. Phones refuse two simultaneous
+  // getUserMedia calls, which is why the two requests used to fail together.
   useEffect(() => {
-    if (!previewRequested || !preferences.cameraOn || !navigator.mediaDevices?.getUserMedia) {
-      setCameraStream((current) => {
-        current?.getTracks().forEach((track) => track.stop());
-        return null;
-      });
+    if (!previewRequested) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError(preferences.cameraOn);
+      setMicError(preferences.micOn);
       return;
     }
+
     let cancelled = false;
-    let stream: MediaStream | null = null;
-    navigator.mediaDevices
-      .getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
-      })
-      .then((media) => {
-        if (cancelled) {
-          media.getTracks().forEach((track) => track.stop());
-          return;
+    let camera: MediaStream | null = null;
+    let mic: MediaStream | null = null;
+
+    void (async () => {
+      if (preferences.cameraOn) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false,
+          });
+          if (cancelled) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          camera = stream;
+          setCameraError(false);
+          setCameraStream(stream);
+        } catch {
+          if (!cancelled) {
+            setCameraError(true);
+            setCameraStream(null);
+          }
         }
-        stream = media;
+      } else {
         setCameraError(false);
-        setCameraStream(media);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setCameraError(true);
         setCameraStream(null);
-      });
+      }
+
+      if (cancelled) return;
+
+      if (preferences.micOn) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: false,
+          });
+          if (cancelled) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          mic = stream;
+          setMicError(false);
+          setMicStream(stream);
+        } catch {
+          if (!cancelled) {
+            setMicError(true);
+            setMicStream(null);
+          }
+        }
+      } else {
+        setMicError(false);
+        setMicStream(null);
+      }
+    })();
+
     return () => {
       cancelled = true;
-      stream?.getTracks().forEach((track) => track.stop());
+      camera?.getTracks().forEach((track) => track.stop());
+      mic?.getTracks().forEach((track) => track.stop());
       setCameraStream(null);
+      setMicStream(null);
+      setCameraError(false);
+      setMicError(false);
     };
-  }, [previewRequested, preferences.cameraOn]);
+  }, [previewRequested, previewTick, preferences.micOn, preferences.cameraOn]);
 
   useEffect(() => {
     const video = previewRef.current;
@@ -148,6 +162,7 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
   const togglePreference = (key: keyof JoinPreferences) => {
     playSound('click');
     setPreviewRequested(true);
+    setPreviewTick((value) => value + 1);
     setPreferences((current) => ({ ...current, [key]: !current[key] }));
   };
 
@@ -177,6 +192,29 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
           >
             {`/meet/${roomSlug}`}
           </p>
+
+          {(insecureContext || inAppBrowser) && (
+            <div className="mt-4 space-y-2">
+              {insecureContext && (
+                <p
+                  role="alert"
+                  className="flex items-start gap-2 rounded-[10px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
+                >
+                  <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {copy.insecureWarning}
+                </p>
+              )}
+              {inAppBrowser && (
+                <p
+                  role="alert"
+                  className="flex items-start gap-2 rounded-[10px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
+                >
+                  <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {copy.inAppWarning}
+                </p>
+              )}
+            </div>
+          )}
 
           <form
             className="mt-6 space-y-4"
@@ -258,6 +296,15 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
                             : copy.mic}
                     </span>
                   </div>
+                  {micError && (
+                    <button
+                      type="button"
+                      onClick={retryPreview}
+                      className="mt-1.5 text-[10px] font-semibold text-[var(--meet-accent-text)] underline cursor-pointer"
+                    >
+                      {copy.previewRetryAll}
+                    </button>
+                  )}
                   <p className="mt-1.5 text-[10px] leading-relaxed text-[var(--meet-faint)]">
                     {copy.micEchoHint}
                   </p>
@@ -281,12 +328,21 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
                             <p className="text-[10px] leading-relaxed text-white/70">{copy.previewBlocked}</p>
                             <button
                               type="button"
-                              onClick={() => togglePreference('cameraOn')}
+                              onClick={retryPreview}
                               className="rounded-md bg-white px-2.5 py-1.5 text-[10px] font-semibold text-black cursor-pointer"
                             >
                               {copy.previewRetry}
                             </button>
                           </>
+                        ) : !previewRequested ? (
+                          <button
+                            type="button"
+                            onClick={retryPreview}
+                            className="flex items-center gap-1.5 rounded-md bg-white px-3 py-2 text-[10px] font-semibold text-black cursor-pointer"
+                          >
+                            <MoveRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            {copy.previewTap}
+                          </button>
                         ) : (
                           <>
                             <Loader2 className="h-4 w-4 animate-spin text-white/60" />

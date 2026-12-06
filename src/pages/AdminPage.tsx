@@ -133,12 +133,6 @@ export function AdminPage() {
           >
             {copy.attendance}
           </Link>
-          <Link
-            to="/admin/recordings"
-            className="rounded-[10px] border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            {copy.recordings}
-          </Link>
         </div>
       </div>
       {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}

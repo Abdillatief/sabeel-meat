@@ -55,9 +55,6 @@ const AdminPage = lazy(() =>
 const AttendancePage = lazy(() =>
   import('./pages/AttendancePage').then((m) => ({ default: m.AttendancePage }))
 );
-const RecordingsPage = lazy(() =>
-  import('./pages/RecordingsPage').then((m) => ({ default: m.RecordingsPage }))
-);
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { authReady, isAuthenticated } = useApp();
@@ -137,7 +134,6 @@ const router = createBrowserRouter([
           { path: '/rooms', element: <RoomsPage /> },
           { path: '/admin', element: <AdminPage /> },
           { path: '/admin/attendance', element: <AttendancePage /> },
-          { path: '/admin/recordings', element: <RecordingsPage /> },
           { path: '/classes', element: <ClassesPage /> },
           { path: '/schedule', element: <SchedulePage /> },
           { path: '/profile', element: <ProfilePage /> },

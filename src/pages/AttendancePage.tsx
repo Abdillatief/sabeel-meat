@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download, FileSpreadsheet, ShieldAlert } from 'lucide-react';
-import { collectionGroup, onSnapshot } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
 import { isAdminRole } from '../services/roles';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+
+type AttendanceStatus = 'inRoom' | 'left' | 'disconnected';
 
 interface AttendanceRow {
   id: string;
@@ -14,6 +16,7 @@ interface AttendanceRow {
   name: string;
   role: string;
   roomSlug: string;
+  roomTitle: string;
   joinedAt: number;
   lastSeen: number;
   leftAt: number | null;
@@ -42,7 +45,12 @@ const UI = {
     duration: 'المدة',
     away: 'فترات الخروج',
     name: 'الاسم',
+    roleColumn: 'الدور',
     room: 'الغرفة',
+    status: 'الحالة',
+    inRoom: 'في الحصة',
+    leftStatus: 'خرج',
+    disconnected: 'انقطع',
   },
   en: {
     title: 'Attendance report',
@@ -64,9 +72,17 @@ const UI = {
     duration: 'Duration',
     away: 'Away periods',
     name: 'Name',
+    roleColumn: 'Role',
     room: 'Room',
+    status: 'Status',
+    inRoom: 'In class',
+    leftStatus: 'Left',
+    disconnected: 'Disconnected',
   },
 };
+
+/** A participant keeps a live presence heartbeat while the room is open. */
+const LIVE_WINDOW_MS = 90 * 1000;
 
 function readNumber(value: unknown): number {
   const direct = Number(value);
@@ -104,47 +120,119 @@ export function AttendancePage() {
   const [error, setError] = useState(false);
   const [range, setRange] = useState<'all' | 'week' | 'month'>('month');
   const [search, setSearch] = useState('');
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!isAdmin) return;
-    // No orderBy so a brand-new Firebase project needs no composite index;
-    // sorting happens in memory for the small number of lessons involved.
-    const unsubscribe = onSnapshot(
-      collectionGroup(db, 'attendance'),
+    const uid = firebaseUser?.uid;
+    if (!uid) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    // Attendance lives under meetRooms/{room}/attendance. A collection-group
+    // query needs a wildcard rule, so we listen to each owned room instead:
+    // the room list comes from `rooms` and stays live with it.
+    const roomUnsubs = new Map<string, () => void>();
+    const rowsByRoom = new Map<string, AttendanceRow[]>();
+
+    const publish = () => {
+      if (cancelled) return;
+      setRows(Array.from(rowsByRoom.values()).flat());
+      setLoading(false);
+      setError(false);
+    };
+
+    const unsubRooms = onSnapshot(
+      query(collection(db, 'rooms'), where('ownerId', '==', uid)),
       (snapshot) => {
-        setRows(
-          snapshot.docs.map((item) => {
-            const data = item.data();
-            const joinedAt = readNumber(data.joinedAt);
-            const lastSeen = readNumber(data.lastSeen);
-            return {
-              id: item.id,
-              uid: String(data.uid || ''),
-              name: String(data.name || 'Sabeel Student'),
-              role: String(data.role || 'student'),
-              roomSlug: String(data.roomSlug || ''),
-              joinedAt,
-              lastSeen,
-              leftAt: data.leftAt == null ? null : readNumber(data.leftAt),
-              awayPeriods: Number(data.awayPeriods || 0),
-              awayMs: Number(data.awayMs || 0),
-            };
-          })
-        );
-        setLoading(false);
-        setError(false);
+        if (cancelled) return;
+        const liveRooms = new Set(snapshot.docs.map((item) => item.id));
+        roomUnsubs.forEach((unsubscribe, roomId) => {
+          if (liveRooms.has(roomId)) return;
+          unsubscribe();
+          roomUnsubs.delete(roomId);
+          rowsByRoom.delete(roomId);
+        });
+
+        snapshot.docs.forEach((roomDoc) => {
+          if (roomUnsubs.has(roomDoc.id)) return;
+          const roomData = roomDoc.data();
+          const roomTitle = String(
+            roomData.title || roomData.subject || roomDoc.id.replace(/^sabeel_/, '')
+          );
+          const roomSlug = String(roomData.slug || roomDoc.id.replace(/^sabeel_/, ''));
+
+          const unsubscribe = onSnapshot(
+            collection(db, 'meetRooms', roomDoc.id, 'attendance'),
+            (rowsSnapshot) => {
+              if (cancelled) return;
+              rowsByRoom.set(
+                roomDoc.id,
+                rowsSnapshot.docs.map((item) => {
+                  const data = item.data();
+                  const joinedAt = readNumber(data.joinedAt);
+                  const lastSeen = readNumber(data.lastSeen);
+                  return {
+                    id: `${roomDoc.id}/${item.id}/${joinedAt}`,
+                    uid: String(data.uid || item.id),
+                    name: String(data.name || 'Sabeel Student'),
+                    role: String(data.role || 'student'),
+                    roomSlug: String(data.roomSlug || roomSlug),
+                    roomTitle,
+                    joinedAt,
+                    lastSeen,
+                    leftAt: data.leftAt == null ? null : readNumber(data.leftAt),
+                    awayPeriods: Number(data.awayPeriods || 0),
+                    awayMs: Number(data.awayMs || 0),
+                  };
+                })
+              );
+              publish();
+            },
+            () => {
+              if (cancelled) return;
+              setLoading(false);
+              setError(true);
+            }
+          );
+          roomUnsubs.set(roomDoc.id, unsubscribe);
+        });
+
+        publish();
       },
       () => {
+        if (cancelled) return;
         setLoading(false);
         setError(true);
       }
     );
-    return unsubscribe;
-  }, [isAdmin]);
+
+    return () => {
+      cancelled = true;
+      unsubRooms();
+      roomUnsubs.forEach((unsubscribe) => unsubscribe());
+    };
+  }, [isAdmin, firebaseUser?.uid]);
+
+  const statusOf = (row: AttendanceRow): AttendanceStatus => {
+    if (row.leftAt != null) return 'left';
+    if (now - (row.lastSeen || row.joinedAt) <= LIVE_WINDOW_MS) return 'inRoom';
+    return 'disconnected';
+  };
+
+  const statusLabel = (status: AttendanceStatus) =>
+    status === 'inRoom' ? copy.inRoom : status === 'left' ? copy.leftStatus : copy.disconnected;
 
   const filtered = useMemo(() => {
-    const now = Date.now();
-    const cutoff = range === 'week' ? now - 7 * 86400000 : range === 'month' ? now - 30 * 86400000 : 0;
+    const cutoff =
+      range === 'week' ? now - 7 * 86400000 : range === 'month' ? now - 30 * 86400000 : 0;
     const term = search.trim().toLowerCase();
     return rows
       .filter((row) => row.joinedAt >= cutoff)
@@ -152,15 +240,18 @@ export function AttendancePage() {
         (row) =>
           !term ||
           row.name.toLowerCase().includes(term) ||
-          row.roomSlug.toLowerCase().includes(term)
+          row.roomSlug.toLowerCase().includes(term) ||
+          row.roomTitle.toLowerCase().includes(term)
       )
       .sort((a, b) => b.joinedAt - a.joinedAt);
-  }, [rows, range, search]);
+  }, [rows, range, search, now]);
 
   const exportCsv = () => {
     const header = [
       copy.name,
+      copy.roleColumn,
       copy.room,
+      copy.status,
       'UID',
       copy.joined,
       copy.left,
@@ -172,7 +263,9 @@ export function AttendancePage() {
       const end = row.leftAt || row.lastSeen;
       return [
         row.name,
+        row.role === 'teacher' ? copy.teacher : copy.student,
         row.roomSlug,
+        statusLabel(statusOf(row)),
         row.uid,
         formatTime(row.joinedAt, language),
         formatTime(end, language),
@@ -181,7 +274,8 @@ export function AttendancePage() {
         formatDuration(row.awayMs / 60000),
       ];
     });
-    const csv = '\ufeff' + [header, ...body].map((line) => line.map(escapeCsv).join(',')).join('\r\n');
+    const csv =
+      '\ufeff' + [header, ...body].map((line) => line.map(escapeCsv).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -256,11 +350,12 @@ export function AttendancePage() {
         </Card>
       ) : (
         <Card padding="md" className="overflow-x-auto">
-          <table className="w-full min-w-[46rem] text-start text-xs">
+          <table className="w-full min-w-[52rem] text-start text-xs">
             <thead className="text-[10px] uppercase tracking-wide text-slate-400">
               <tr>
                 <th className="px-2 py-2 text-start">{copy.name}</th>
                 <th className="px-2 py-2 text-start">{copy.room}</th>
+                <th className="px-2 py-2 text-start">{copy.status}</th>
                 <th className="px-2 py-2 text-start">{copy.joined}</th>
                 <th className="px-2 py-2 text-start">{copy.left}</th>
                 <th className="px-2 py-2 text-start">{copy.duration}</th>
@@ -270,15 +365,43 @@ export function AttendancePage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.map((row) => {
                 const end = row.leftAt || row.lastSeen;
+                const status = statusOf(row);
                 return (
-                  <tr key={`${row.id}-${row.joinedAt}`} className="text-[#0B0F15] dark:text-slate-200">
+                  <tr key={row.id} className="text-[#0B0F15] dark:text-slate-200">
                     <td className="px-2 py-2 font-semibold">
                       {row.name}{' '}
                       <span className="font-normal text-slate-400">
                         ({row.role === 'teacher' ? copy.teacher : copy.student})
                       </span>
                     </td>
-                    <td className="px-2 py-2" dir="ltr">{row.roomSlug}</td>
+                    <td className="px-2 py-2">
+                      <span className="font-medium">{row.roomTitle}</span>
+                      <span className="ms-1.5 text-[10px] text-slate-400" dir="ltr">
+                        {row.roomSlug}
+                      </span>
+                    </td>
+                    <td className="px-2 py-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          status === 'inRoom'
+                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                            : status === 'left'
+                            ? 'bg-slate-500/10 text-slate-500 dark:text-slate-400'
+                            : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            status === 'inRoom'
+                              ? 'bg-emerald-500'
+                              : status === 'left'
+                              ? 'bg-slate-400'
+                              : 'bg-amber-500'
+                          }`}
+                        />
+                        {statusLabel(status)}
+                      </span>
+                    </td>
                     <td className="px-2 py-2">{formatTime(row.joinedAt, language)}</td>
                     <td className="px-2 py-2">{formatTime(end, language)}</td>
                     <td className="px-2 py-2">{formatDuration((end - row.joinedAt) / 60000)}</td>

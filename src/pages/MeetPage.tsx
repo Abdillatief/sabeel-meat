@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
-import { Activity, Loader2, Lock, PictureInPicture2, RefreshCw } from 'lucide-react';
+import { Activity, Loader2, Lock, PictureInPicture2, RefreshCw, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useJitsiMeeting } from '../hooks/useJitsiMeeting';
 import { useJitsiNativeMeeting } from '../hooks/useJitsiNativeMeeting';
@@ -139,6 +139,8 @@ export function MeetPage() {
   const lastSpeakingTeacherRef = useRef<string | null>(null);
   const lastMicReminderAtRef = useRef(0);
   const lastUnseenRef = useRef(waitingAlerts.unseen);
+  const [duplicateTab, setDuplicateTab] = useState(false);
+  const tabIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 10)}`);
   const pendingActionsRef = useRef<Set<string>>(new Set());
   const allowLeaveRef = useRef(false);
 
@@ -615,6 +617,33 @@ export function MeetPage() {
     toastTimerRef.current = window.setTimeout(() => setToast(''), 2000);
   }, []);
 
+  // A second tab of the same browser shares the anonymous identity and the
+  // same microphone, so both sessions break. Ask for a single tab.
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    setDuplicateTab(false);
+    const channel = new BroadcastChannel(`sabeel-room-${roomSlug}`);
+    channel.onmessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; tabId?: string } | null;
+      if (!data?.tabId || data.tabId === tabIdRef.current) return;
+      if (data.type === 'ping') {
+        channel.postMessage({ type: 'pong', tabId: tabIdRef.current });
+        setDuplicateTab(true);
+      } else if (data.type === 'pong') {
+        setDuplicateTab(true);
+      }
+    };
+    channel.postMessage({ type: 'ping', tabId: tabIdRef.current });
+    return () => channel.close();
+  }, [roomSlug]);
+
+  // A link that is not tied to a registered room opens an empty, silent room.
+  // Say it clearly instead of leaving the student waiting forever.
+  useEffect(() => {
+    if (!IS_NATIVE_MEDIA || isDemo || nameRequired) return;
+    if (access.state === 'ready' && access.room === null) flash(copy.roomMissing);
+  }, [access.state, access.room, isDemo, nameRequired, flash, copy.roomMissing]);
+
   // A muted student only needs a nudge when the teacher actually speaks.
   // speakerActivity publishes every ~90ms, so refs keep this to one short pill
   // per speaking burst (with a cooldown) instead of a permanent banner.
@@ -816,19 +845,27 @@ export function MeetPage() {
         language={language}
         name={identity.displayName}
         roomTitle={access.room?.title || identity.roomTitle}
-        rejected={access.state === 'rejected' || access.state === 'denied'}
+        rejected={access.state === 'rejected' || (access.state === 'denied' && !access.error)}
+        title={
+          access.state === 'denied' && access.error ? copy.entryErrorTitle : undefined
+        }
+        hint={
+          access.state === 'denied' && access.error ? copy.entryErrorHint : undefined
+        }
+        requestedAt={access.me?.requestedAt}
         error={
-          access.state === 'denied'
+          access.error ||
+          (access.state === 'denied'
             ? access.isLocked
               ? copy.roomLocked
               : copy.roomTaken
-            : access.error
+            : null)
         }
         onCancel={() => {
           void access.cancelRequest();
           leave();
         }}
-        onRetry={() => void access.requestAgain()}
+        onRetry={() => void access.retryEntry()}
       />
     );
   }
@@ -870,6 +907,20 @@ export function MeetPage() {
         onCopy={() => void copyLink()}
         onLeave={requestLeave}
       />
+
+      {duplicateTab && (
+        <div className="sabeel-fade-in mx-3 mt-2 flex flex-wrap items-center justify-center gap-2 rounded-[12px] border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-center text-[10px] font-semibold text-amber-300">
+          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{copy.duplicateTab}</span>
+          <button
+            type="button"
+            onClick={() => setDuplicateTab(false)}
+            className="rounded-lg bg-amber-400/20 px-2.5 py-1 font-bold cursor-pointer hover:bg-amber-400/30"
+          >
+            {copy.dismiss}
+          </button>
+        </div>
+      )}
 
       {IS_JITSI_NATIVE_MEDIA &&
         meeting.status === 'joined' &&
@@ -1067,6 +1118,9 @@ export function MeetPage() {
                     </p>
                     <p className="mt-2 text-xs leading-relaxed text-[var(--meet-muted)]" role="alert">
                       {meeting.error}
+                    </p>
+                    <p className="mx-auto mt-2 max-w-[18rem] text-[11px] leading-relaxed text-[var(--meet-faint)]">
+                      {copy.joinErrorHint}
                     </p>
                     <button
                       type="button"

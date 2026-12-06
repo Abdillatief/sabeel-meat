@@ -7,7 +7,6 @@ import {
   DoorOpen,
   GraduationCap,
   ShieldCheck,
-  Download,
   FileSpreadsheet,
   User,
   Settings,
@@ -58,7 +57,6 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     ...(admin
       ? [
           { to: '/admin', label: language === 'ar' ? 'الموافقة على المعلمين' : 'Teacher approvals', icon: ShieldCheck },
-          { to: '/admin/recordings', label: language === 'ar' ? 'التسجيلات' : 'Recordings', icon: Download },
           { to: '/admin/attendance', label: language === 'ar' ? 'تقرير الحضور' : 'Attendance report', icon: FileSpreadsheet },
         ]
       : []),

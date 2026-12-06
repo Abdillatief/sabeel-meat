@@ -3,14 +3,17 @@ import {
   Eraser,
   Hand,
   Maximize,
+  Minus,
   PenLine,
+  Square,
   Trash2,
+  Type,
   Undo2,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { BoardPoint, BoardStroke } from '../../hooks/useWhiteboard';
+import type { BoardPoint, BoardStroke, BoardTool } from '../../hooks/useWhiteboard';
 import { MEET_COPY } from './copy';
 
 const COLORS = ['#121212', '#2563EB', '#EF4444', '#16A34A', '#8B5CF6', '#F59E0B'];
@@ -28,7 +31,7 @@ interface WhiteboardPanelProps {
   onClose: () => void;
 }
 
-type Tool = 'pen' | 'eraser' | 'hand';
+type Tool = BoardTool | 'hand';
 
 /** Zoom-style whiteboard: white canvas, pan hand, normalized shared strokes. */
 export function WhiteboardPanel({
@@ -46,6 +49,7 @@ export function WhiteboardPanel({
   const drawingRef = useRef<BoardPoint[]>([]);
   const activeRef = useRef(false);
   const panningRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const frameRef = useRef(0);
   const [size, setSize] = useState({ width: 800, height: 480 });
   const [color, setColor] = useState(COLORS[0]);
   const [width, setWidth] = useState(4);
@@ -69,9 +73,10 @@ export function WhiteboardPanel({
     ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * pan.x, dpr * pan.y);
     const liveColor = tool === 'eraser' ? BOARD_BACKGROUND : color;
     const liveWidth = tool === 'eraser' ? width * 6 : width;
-    const all: Array<Pick<BoardStroke, 'color' | 'width' | 'points'>> = [
+    const liveTool: BoardTool = tool === 'hand' ? 'pen' : tool;
+    const all: Array<Pick<BoardStroke, 'color' | 'width' | 'points' | 'tool' | 'text'>> = [
       ...strokes,
-      { color: liveColor, width: liveWidth, points: drawingRef.current },
+      { color: liveColor, width: liveWidth, points: drawingRef.current, tool: liveTool },
     ];
     all.forEach((stroke) => {
       if (stroke.points.length === 0) return;
@@ -80,6 +85,35 @@ export function WhiteboardPanel({
       ctx.strokeStyle = stroke.color;
       ctx.lineWidth = stroke.width;
       ctx.beginPath();
+      const first = stroke.points[0];
+      const last = stroke.points[stroke.points.length - 1];
+      const startX = first.x * size.width;
+      const startY = first.y * size.height;
+      if (stroke.tool === 'text') {
+        if (!stroke.text) return;
+        ctx.save();
+        ctx.fillStyle = stroke.color;
+        ctx.textBaseline = 'top';
+        ctx.font = `${Math.max(16, stroke.width * 4)}px system-ui, "Segoe UI", sans-serif`;
+        ctx.fillText(stroke.text, startX, startY);
+        ctx.restore();
+        return;
+      }
+      if (stroke.tool === 'line' || stroke.tool === 'rect') {
+        if (stroke.tool === 'line') {
+          ctx.moveTo(startX, startY);
+          ctx.lineTo(last.x * size.width, last.y * size.height);
+        } else {
+          ctx.rect(
+            startX,
+            startY,
+            last.x * size.width - startX,
+            last.y * size.height - startY
+          );
+        }
+        ctx.stroke();
+        return;
+      }
       stroke.points.forEach((point, index) => {
         const x = point.x * size.width;
         const y = point.y * size.height;
@@ -87,7 +121,7 @@ export function WhiteboardPanel({
         else ctx.lineTo(x, y);
       });
       if (stroke.points.length === 1) {
-        ctx.lineTo(stroke.points[0].x * size.width + 0.01, stroke.points[0].y * size.height);
+        ctx.lineTo(startX + 0.01, startY);
       }
       ctx.stroke();
     });
@@ -117,6 +151,24 @@ export function WhiteboardPanel({
     paint();
   }, [paint]);
 
+  // Pointer moves arrive faster than a screen refresh. Coalesce them into one
+  // paint per animation frame instead of redrawing every stored stroke on each
+  // event.
+  const schedulePaint = useCallback(() => {
+    if (frameRef.current) return;
+    frameRef.current = window.requestAnimationFrame(() => {
+      frameRef.current = 0;
+      paint();
+    });
+  }, [paint]);
+
+  useEffect(
+    () => () => {
+      if (frameRef.current) window.cancelAnimationFrame(frameRef.current);
+    },
+    []
+  );
+
   /** Screen point -> board coordinate, accounting for pan and zoom. */
   const pointFromEvent = (event: React.PointerEvent<HTMLCanvasElement>): BoardPoint => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -141,7 +193,7 @@ export function WhiteboardPanel({
     }
     activeRef.current = true;
     drawingRef.current = [pointFromEvent(event)];
-    paint();
+    schedulePaint();
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -156,7 +208,7 @@ export function WhiteboardPanel({
     const last = drawingRef.current[drawingRef.current.length - 1];
     if (last && Math.hypot(point.x - last.x, point.y - last.y) < 0.002) return;
     drawingRef.current.push(point);
-    paint();
+    schedulePaint();
   };
 
   const onPointerUp = () => {
@@ -170,11 +222,27 @@ export function WhiteboardPanel({
     drawingRef.current = [];
     paint();
     if (points.length === 0 || tool === 'hand') return;
+    if (tool === 'text') {
+      const value = window.prompt(copy.textPrompt, '');
+      const text = (value || '').trim().slice(0, 300);
+      if (text) {
+        setBusy(true);
+        void onAddStroke({
+          color,
+          width: Math.max(4, width),
+          points: [points[0]],
+          tool: 'text',
+          text,
+        }).finally(() => setBusy(false));
+      }
+      return;
+    }
     setBusy(true);
     void onAddStroke({
       color: tool === 'eraser' ? BOARD_BACKGROUND : color,
       width: tool === 'eraser' ? width * 6 : width,
       points,
+      tool,
     }).finally(() => setBusy(false));
   };
 
@@ -232,6 +300,42 @@ export function WhiteboardPanel({
               }`}
             >
               <Eraser className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              aria-label={copy.line}
+              title={copy.line}
+              onClick={() => setTool('line')}
+              className={`sabeel-tap grid h-7 w-7 place-items-center rounded-lg cursor-pointer ${
+                tool === 'line' ? 'bg-[var(--meet-accent-wash)] text-[var(--meet-accent-text)]' : 'text-[var(--meet-muted)] hover:bg-[var(--meet-hover)]'
+              }`}
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              aria-label={copy.rect}
+              title={copy.rect}
+              onClick={() => setTool('rect')}
+              className={`sabeel-tap grid h-7 w-7 place-items-center rounded-lg cursor-pointer ${
+                tool === 'rect' ? 'bg-[var(--meet-accent-wash)] text-[var(--meet-accent-text)]' : 'text-[var(--meet-muted)] hover:bg-[var(--meet-hover)]'
+              }`}
+            >
+              <Square className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              aria-label={copy.textTool}
+              title={copy.textTool}
+              onClick={() => setTool('text')}
+              className={`sabeel-tap grid h-7 w-7 place-items-center rounded-lg cursor-pointer ${
+                tool === 'text' ? 'bg-[var(--meet-accent-wash)] text-[var(--meet-accent-text)]' : 'text-[var(--meet-muted)] hover:bg-[var(--meet-hover)]'
+              }`}
+            >
+              <Type className="h-4 w-4" />
             </button>
 
             {COLORS.map((option) => (

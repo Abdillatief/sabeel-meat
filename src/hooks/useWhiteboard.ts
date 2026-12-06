@@ -18,13 +18,40 @@ export interface BoardPoint {
   y: number;
 }
 
+export type BoardTool = 'pen' | 'eraser' | 'line' | 'rect' | 'text';
+
 export interface BoardStroke {
   id: string;
   author: string;
   color: string;
   width: number;
   points: BoardPoint[];
+  /** Older rows have no tool and render as a freehand pen. */
+  tool?: BoardTool;
+  /** Label for a text item; empty for every other tool. */
+  text?: string;
   at: number;
+}
+
+/**
+ * A long stroke can hold thousands of points after a slow drag. Keeping every
+ * point costs upload size and redraw time on every screen, so evenly sample
+ * down to a bounded path before it is written.
+ */
+function limitPoints(points: BoardPoint[], max = 300): BoardPoint[] {
+  if (points.length <= max) return points;
+  const step = points.length / max;
+  const sampled: BoardPoint[] = [];
+  for (let i = 0; i < max; i += 1) sampled.push(points[Math.floor(i * step)]);
+  sampled.push(points[points.length - 1]);
+  return sampled;
+}
+
+function readTool(value: unknown): BoardTool | undefined {
+  return value === 'eraser' || value === 'line' || value === 'rect' || value === 'text'
+    || value === 'pen'
+    ? value
+    : undefined;
 }
 
 /**
@@ -68,10 +95,14 @@ export function useWhiteboard(
                 author: String(data.author || ''),
                 color: String(data.color || '#8FD3FF'),
                 width: Number(data.width || 4),
-                points: raw
-                  .filter((p: BoardPoint) => Number.isFinite(p?.x) && Number.isFinite(p?.y))
-                  .map((p: BoardPoint) => ({ x: Number(p.x), y: Number(p.y) }))
-                  .slice(0, 400),
+                points: limitPoints(
+                  raw
+                    .filter((p: BoardPoint) => Number.isFinite(p?.x) && Number.isFinite(p?.y))
+                    .map((p: BoardPoint) => ({ x: Number(p.x), y: Number(p.y) })),
+                  400
+                ),
+                tool: readTool(data.tool),
+                text: String(data.text || ''),
                 at: Number(data.at || 0),
               };
             })
@@ -95,7 +126,13 @@ export function useWhiteboard(
   const addStroke = useCallback(
     async (stroke: Omit<BoardStroke, 'id' | 'at' | 'author'>) => {
       if (!active || !canEdit || !uid || stroke.points.length === 0) return;
-      await addDoc(strokesRef, { ...stroke, author: uid, at: Date.now() });
+      await addDoc(strokesRef, {
+        ...stroke,
+        points: limitPoints(stroke.points),
+        text: stroke.tool === 'text' ? String(stroke.text || '').slice(0, 300) : '',
+        author: uid,
+        at: Date.now(),
+      });
     },
     [active, canEdit, strokesRef, uid]
   );
