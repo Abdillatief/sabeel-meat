@@ -3,18 +3,26 @@ import path from 'node:path';
 import { createHash, sign } from 'node:crypto';
 
 /**
- * Announces a NEW APK build to installed apps after a successful deploy.
- * Web-only changes are picked up silently by the service worker and must NOT
- * trigger an "update the app" notification. The shipped APK's SHA-256 plus its
- * version form a fingerprint kept in a local state file outside dist/; FCM is
- * only contacted when that fingerprint changes. The service-account key stays
- * local as well and is used solely to mint a short-lived OAuth2 token for the
- * Firebase Cloud Messaging v1 API.
+ * Announces an update to installed apps through Firebase Cloud Messaging.
+ *
+ * Default (run by `npm run deploy`): announces only when a NEW APK build is
+ * shipped, because web-only changes reach installed PWAs through the service
+ * worker silently. A student still on the old installed APK needs to be told,
+ * so the shipped APK's SHA-256 plus its version form a fingerprint kept in a
+ * local state file outside dist/.
+ *
+ * `--force`: sends the announcement right away for the current web build,
+ * without waiting for an APK change. Used after a big web release.
+ *
+ * The service-account key stays local and is used solely to mint a
+ * short-lived OAuth2 token for the FCM v1 API.
  */
 
 const root = path.resolve(import.meta.dirname, '..');
+const force = process.argv.includes('--force');
 const accountPath =
   process.env.FCM_SERVICE_ACCOUNT || path.join(root, 'secrets', 'fcm-service-account.json');
+const appUrl = process.env.FCM_APP_URL || 'https://sabeel-meat.sabeelacademy8.workers.dev/';
 
 if (!existsSync(accountPath)) {
   console.log('FCM service account not found — skipping update announcement.');
@@ -22,42 +30,45 @@ if (!existsSync(accountPath)) {
 }
 
 const apkPath = path.join(root, 'public', 'sabeel-meet.apk');
-const statePath = path.join(root, 'scripts', '.apk-announcement-state.json');
-if (!existsSync(apkPath)) {
+const hasApk = existsSync(apkPath);
+if (!hasApk && !force) {
   console.log('Shipped APK not found — skipping update announcement.');
   process.exit(0);
 }
 
+const statePath = path.join(root, 'scripts', '.apk-announcement-state.json');
 const account = JSON.parse(readFileSync(accountPath, 'utf8'));
 const serviceWorker = readFileSync(path.join(root, 'dist', 'sw.js'), 'utf8');
 const version = serviceWorker.match(/const VERSION = '([^']+)'/)?.[1] ?? 'new';
-const gradle = readFileSync(path.join(root, 'android', 'app', 'build.gradle'), 'utf8');
+
+const gradlePath = path.join(root, 'android', 'app', 'build.gradle');
+const gradle = existsSync(gradlePath) ? readFileSync(gradlePath, 'utf8') : '';
 const versionCode = Number(gradle.match(/versionCode\s+(\d+)/)?.[1] ?? 0);
-const versionName = gradle.match(/versionName\s+"([^"]+)"/)?.[1] ?? '';
-const apkHash = createHash('sha256').update(readFileSync(apkPath)).digest('hex');
-const fingerprint = `${versionCode}:${versionName}:${apkHash}`;
+const versionName = gradle.match(/versionName\s+"([^"]+)"/)?.[1] ?? version;
+const apkHash = hasApk
+  ? createHash('sha256').update(readFileSync(apkPath)).digest('hex')
+  : 'web-only';
+const fingerprint = `${versionCode}:${versionName}:${apkHash}:${version}`;
 const topic = 'sabeel-updates';
 
 let previous = null;
 try {
   previous = JSON.parse(readFileSync(statePath, 'utf8'));
 } catch {
-  // First run: record the current APK as the baseline without announcing it.
+  // First run: record the current build as the baseline without announcing it.
 }
 
-if (previous?.fingerprint === fingerprint) {
-  console.log(
-    `APK unchanged (${versionName}/${versionCode}) — web-only deploy, no FCM announcement.`
-  );
+if (!force && previous?.fingerprint === fingerprint) {
+  console.log('Build unchanged — web-only deploy, no FCM announcement.');
   process.exit(0);
 }
 
-if (!previous) {
+if (!force && !previous) {
   writeFileSync(
     statePath,
     `${JSON.stringify({ fingerprint, versionCode, versionName, apkHash, at: Date.now() }, null, 2)}\n`
   );
-  console.log(`Recorded APK baseline ${versionName}/${versionCode} without announcing.`);
+  console.log(`Recorded build baseline ${versionName}/${versionCode} without announcing.`);
   process.exit(0);
 }
 
@@ -89,6 +100,9 @@ if (!tokenResponse.ok) {
 }
 
 const { access_token: accessToken } = await tokenResponse.json();
+const body = hasApk && !force
+  ? `نزل إصدار جديد من التطبيق (${versionName}) — اضغط الإشعار لفتح منصة سبيل.`
+  : `نزل تحديث جديد على منصة سبيل ميت — اضغط الإشعار لفتح المنصة وتحديثها.`;
 const response = await fetch(
   `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
   {
@@ -100,16 +114,13 @@ const response = await fetch(
     body: JSON.stringify({
       message: {
         topic,
-        notification: {
-          title: 'سبيل ميت',
-          body: `نزل إصدار جديد من التطبيق (${versionName}) — اضغط الإشعار لفتح صفحة التحميل.`,
-        },
+        notification: { title: 'سبيل ميت', body },
         data: {
           type: 'update',
           version,
           versionCode: String(versionCode),
           versionName: String(versionName),
-          url: 'https://sabeel-meat.sabeelacademy8.workers.dev/app',
+          url: appUrl,
         },
         android: {
           priority: 'high',
@@ -129,4 +140,7 @@ writeFileSync(
   statePath,
   `${JSON.stringify({ fingerprint, versionCode, versionName, apkHash, at: Date.now() }, null, 2)}\n`
 );
-console.log(`Announced new APK ${versionName}/${versionCode} (web ${version}) to topic ${topic}.`);
+const sent = await response.json().catch(() => ({}));
+console.log(
+  `Announced ${versionName}/${versionCode} (web ${version}) to topic ${topic} — ${sent.name || 'accepted'}`
+);
