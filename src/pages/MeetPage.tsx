@@ -373,6 +373,8 @@ export function MeetPage() {
   const canEditBoard = access.canModerate || presenter;
   // Chat moderation exists only in the P2P backend, so the controls stay hidden
   // in the other media modes instead of appearing as dead buttons.
+  const mediaInterrupted =
+    'mediaInterrupted' in meeting ? Boolean((meeting as { mediaInterrupted?: boolean }).mediaInterrupted) : false;
   const chatModeration = meeting as {
     deleteMessage?: (id: string) => Promise<void>;
     clearMessages?: () => Promise<void>;
@@ -987,6 +989,19 @@ export function MeetPage() {
             className="rounded-md bg-[var(--meet-text)] px-2.5 py-1 font-semibold text-[var(--meet-surface)] hover:opacity-90 cursor-pointer"
           >
             {copy.grantPermission}
+          </button>
+        </div>
+      )}
+
+      {mediaInterrupted && meeting.status === 'joined' && !desktopPip && (
+        <div className="sabeel-fade-in mx-3 mt-2 flex flex-wrap items-center justify-center gap-2 rounded-[12px] border border-[var(--meet-accent-line)] bg-[#8FD3FF]/[0.08] px-3 py-2 text-center text-[10px] font-semibold text-[var(--meet-accent-text)]">
+          <span>{copy.mediaInterrupted}</span>
+          <button
+            type="button"
+            onClick={() => (meeting as { retryMedia?: () => void }).retryMedia?.()}
+            className="rounded-md bg-[var(--meet-text)] px-2.5 py-1 font-semibold text-[var(--meet-surface)] hover:opacity-90 cursor-pointer"
+          >
+            {copy.resumeMedia}
           </button>
         </div>
       )}

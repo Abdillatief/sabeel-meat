@@ -207,6 +207,9 @@ export function useP2PMeeting({
   const [handRaised, setHandRaised] = useState(false);
   const [presenter, setPresenter] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
+  // Phones release the mic/camera while the page is hidden. The tracks often
+  // come back "live" but muted, so the student needs a visible way to resume.
+  const [mediaInterrupted, setMediaInterrupted] = useState(false);
   const [mutedByTeacher, setMutedByTeacher] = useState(false);
   const [peerConnected, setPeerConnected] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -814,8 +817,14 @@ export function useP2PMeeting({
 
   /** Ask only for missing devices; never replace a live track or un-mute a user. */
   const requestMedia = useCallback(async () => {
-    const needAudio = !audioRef.current || audioRef.current.readyState !== 'live';
-    const needVideo = !videoRef.current || videoRef.current.readyState !== 'live';
+    // A hidden page keeps its tracks "live" but muted; only ask for devices
+    // again once we are visible, otherwise mobile browsers reject the request.
+    const stale = (track: MediaStreamTrack | null) =>
+      !track ||
+      track.readyState !== 'live' ||
+      (track.muted && document.visibilityState === 'visible');
+    const needAudio = stale(audioRef.current);
+    const needVideo = stale(videoRef.current);
     if ((!needAudio && !needVideo) || requestingMediaRef.current) return;
     requestingMediaRef.current = true;
 
@@ -908,6 +917,16 @@ export function useP2PMeeting({
 
       const haveAudio = Boolean(audioRef.current);
       const haveVideo = Boolean(videoRef.current);
+      if (
+        audioRef.current &&
+        audioRef.current.readyState === 'live' &&
+        !audioRef.current.muted
+      ) {
+        setMediaInterrupted(false);
+      }
+      if (videoRef.current && videoRef.current.readyState === 'live' && !videoRef.current.muted) {
+        setMediaInterrupted(false);
+      }
       const denied = deniedMediaRef.current;
       setMediaError(
         denied.audio || denied.video
@@ -940,9 +959,20 @@ export function useP2PMeeting({
     const stopWatching = watchMediaResume(() => {
       if (disposed || !uidRef.current || leavingRef.current) return;
       void refreshScreenWakeLock();
-      const needsAudio = !audioRef.current || audioRef.current.readyState !== 'live';
-      const needsVideo = !videoRef.current || videoRef.current.readyState !== 'live';
-      if (needsAudio || needsVideo) void requestMedia();
+      const stalled = (track: MediaStreamTrack | null) =>
+        !track || track.readyState !== 'live' || track.muted;
+      const needsMedia = stalled(audioRef.current) || stalled(videoRef.current);
+      if (needsMedia) {
+        void requestMedia();
+        // Give the browser a moment to reopen the devices before asking the
+        // student to act; some phones need a real tap here.
+        window.setTimeout(() => {
+          if (disposed) return;
+          setMediaInterrupted(stalled(audioRef.current) || stalled(videoRef.current));
+        }, 2500);
+      } else {
+        setMediaInterrupted(false);
+      }
       const now = Date.now();
       if (now - lastRecoveryRef.current > 5000 && pcsRef.current.size) {
         lastRecoveryRef.current = now;
@@ -1823,6 +1853,7 @@ export function useP2PMeeting({
     isP2P: true,
     presenter,
     mediaError,
+    mediaInterrupted,
     peerConnected,
     mutedByTeacher,
     screenAudioOn,
