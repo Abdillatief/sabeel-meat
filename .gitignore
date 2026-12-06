@@ -17,3 +17,6 @@ android/local.properties
 # Build artifacts are never committed
 public/*.apk
 *.apk
+
+# Local FCM announcement state (never commit machine state)
+scripts/.apk-announcement-state.json
