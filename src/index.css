@@ -265,6 +265,14 @@
 .sabeel-slide-up { animation: sabeel-slide-up 180ms ease-out both; }
 .sabeel-tile-in { animation: sabeel-tile-in 220ms ease-out both; }
 
+/* The admissions curtain drops in under the participants list. */
+@keyframes sabeel-drawer-in {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.sabeel-drawer-in { animation: sabeel-drawer-in 220ms ease-out both; }
+
 /* Camera tiles are shown the way a person sees themselves in a mirror. */
 .sabeel-mirror { transform: scaleX(-1); }
 
@@ -411,7 +419,8 @@
 
 /* Calm mode drops the entrance animation, never the element itself: hiding
    .sabeel-tile-in also hid every participant and admission row. */
-.sabeel-tile-in {
+.sabeel-tile-in,
+.sabeel-drawer-in {
   animation: none;
 }
 
