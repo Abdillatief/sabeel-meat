@@ -216,6 +216,11 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
             </div>
           )}
 
+          <p className="mt-4 flex items-start gap-2 rounded-[10px] border border-[var(--meet-line)] bg-[var(--meet-surface-2)] px-3 py-2 text-[11px] leading-relaxed text-[var(--meet-muted)]">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {copy.backgroundMediaWarning}
+          </p>
+
           <form
             className="mt-6 space-y-4"
             onSubmit={(event) => {

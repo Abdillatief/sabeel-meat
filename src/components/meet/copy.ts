@@ -146,6 +146,8 @@ const ar = {
   roomLocked: 'الغرفة مقفولة دلوقتي — استنى لحد ما المعلم يفتحها',
   roomUnlocked: 'الدخول مفتوح',
   roomLockedNotice: 'الدخول مقفول — مفيش طلاب جدد هيقدروا يدخلوا',
+  backgroundMediaWarning:
+    'لو خرجت من المتصفح لتطبيق تاني، الصوت والكاميرا هيقفوا لحد ما ترجع للصفحة.',
   mediaInterrupted: 'الميكروفون أو الكاميرا وقفوا لما خرجت من الصفحة.',
   resumeMedia: 'استئناف الصوت والكاميرا',
   whiteboard: 'السبورة',
@@ -370,6 +372,8 @@ const en: typeof ar = {
   roomLocked: 'This room is locked — wait for the teacher to unlock it',
   roomUnlocked: 'Entry is open',
   roomLockedNotice: 'Entry locked — no new students can join',
+  backgroundMediaWarning:
+    'If you switch to another app, your mic and camera pause until you return to this page.',
   mediaInterrupted: 'Your mic or camera paused while you were away.',
   resumeMedia: 'Resume mic & camera',
   whiteboard: 'Whiteboard',
