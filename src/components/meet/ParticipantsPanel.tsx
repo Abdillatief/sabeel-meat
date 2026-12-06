@@ -1,9 +1,11 @@
 import { Hand, MonitorOff, Presentation, Radio, ShieldCheck, ShieldOff, UserX } from 'lucide-react';
+import type { WaitingEntry } from '../../hooks/useRoomAccess';
 import type {
   JitsiParticipant,
   LanguageCode,
   MeetingRole,
 } from '../../services/jitsi/types';
+import { AdmissionsDrawer } from './AdmissionsDrawer';
 import { MEET_COPY } from './copy';
 import { Panel } from './Panel';
 
@@ -22,6 +24,14 @@ interface ParticipantsPanelProps {
   recordingApprovals?: Record<string, boolean>;
   onApproveRecording?: (id: string) => void;
   onRevokeRecording?: (id: string) => void;
+  /** Entry requests share this panel with the participants, in a drawer below. */
+  canModerate?: boolean;
+  entries?: WaitingEntry[];
+  onApprove?: (uid: string) => void;
+  onReject?: (uid: string) => void;
+  onAdmitAll?: () => void;
+  roomLocked?: boolean;
+  onToggleLock?: () => void;
 }
 
 export function ParticipantsPanel({
@@ -38,12 +48,38 @@ export function ParticipantsPanel({
   recordingApprovals = {},
   onApproveRecording,
   onRevokeRecording,
+  canModerate = false,
+  entries = [],
+  onApprove,
+  onReject,
+  onAdmitAll,
+  roomLocked,
+  onToggleLock,
 }: ParticipantsPanelProps) {
   const copy = MEET_COPY[language];
   const isTeacher = role === 'teacher';
+  const showAdmissions = canModerate && Boolean(onApprove) && Boolean(onReject);
 
   return (
-    <Panel title={copy.participantsTitle} closeLabel={copy.leave} onClose={onClose}>
+    <Panel
+      title={copy.participantsTitle}
+      closeLabel={copy.leave}
+      onClose={onClose}
+      footer={
+        showAdmissions ? (
+          <AdmissionsDrawer
+            language={language}
+            entries={entries}
+            onApprove={onApprove!}
+            onReject={onReject!}
+            onAdmitAll={onAdmitAll}
+            roomLocked={roomLocked}
+            onToggleLock={onToggleLock}
+          />
+        ) : undefined
+      }
+      footerClassName="sabeel-safe-bottom px-1.5 pb-1 pt-1"
+    >
       {participants.length === 0 && (
         <p className="py-10 text-center text-xs text-[var(--meet-faint)]">{copy.noParticipants}</p>
       )}

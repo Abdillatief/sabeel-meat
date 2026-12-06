@@ -180,6 +180,13 @@ service cloud.firestore {
     match /meetRooms/{room} {
       allow read: if signedIn();
 
+      // Teacher preference for chat history, read by every participant and
+      // written only by the room owner/admin.
+      match /settings/{docId} {
+        allow read: if signedIn();
+        allow write: if canModerate(room) && docId == 'chat';
+      }
+
       match /participants/{uid} {
         allow read: if signedIn();
         // Students may create only a plain student presence. Presenter and
@@ -255,7 +262,9 @@ service cloud.firestore {
           && request.resource.data.at is int
           && request.resource.data.sender
               == get(/databases/$(database)/documents/meetRooms/$(room)/participants/$(request.auth.uid)).data.get('name', '');
-        allow update, delete: if false;
+        allow update: if false;
+        // The room owner/admin may remove a single message or clear the chat.
+        allow delete: if canModerate(room);
       }
 
       match /commands/{commandId} {

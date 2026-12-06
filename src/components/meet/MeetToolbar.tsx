@@ -25,7 +25,6 @@ import {
   Radio,
   Unlock,
   Smile,
-  UserCheck,
   UserX,
   Users,
   Video,
@@ -151,13 +150,11 @@ interface MeetToolbarProps {
   collaboration?: boolean;
   canModerate?: boolean;
   pendingCount?: number;
-  admissionsOpen?: boolean;
   roomLocked?: boolean;
   onToggleLock?: () => void;
   boardOpen?: boolean;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
-  onToggleAdmissions?: () => void;
   onToggleBoard?: () => void;
   onReaction?: (emoji: string) => void;
   onToggleMic: () => void;
@@ -250,11 +247,11 @@ export function MeetToolbar(props: MeetToolbarProps) {
 
   // A side sheet takes over the screen; the toolbar menus must not float above it.
   useEffect(() => {
-    if (props.chatOpen || props.participantsOpen || props.admissionsOpen || props.boardOpen) {
+    if (props.chatOpen || props.participantsOpen || props.boardOpen) {
       setReactionsOpen(false);
       setMoreOpen(false);
     }
-  }, [props.chatOpen, props.participantsOpen, props.admissionsOpen, props.boardOpen]);
+  }, [props.chatOpen, props.participantsOpen, props.boardOpen]);
 
   return (
     <div className="relative">
@@ -293,6 +290,7 @@ export function MeetToolbar(props: MeetToolbarProps) {
             label={copy.participantsPanel}
             onClick={() => run(props.onToggleParticipants)}
             active={props.participantsOpen}
+            badge={props.pendingCount}
           >
             <Users className="h-4 w-4" />
           </MenuButton>
@@ -321,16 +319,6 @@ export function MeetToolbar(props: MeetToolbarProps) {
               }}
             >
               <Smile className="h-4 w-4" />
-            </MenuButton>
-          )}
-          {props.canModerate && (
-            <MenuButton
-              label={copy.admissions}
-              onClick={() => run(() => props.onToggleAdmissions?.())}
-              active={props.admissionsOpen}
-              badge={props.pendingCount}
-            >
-              <UserCheck className="h-4 w-4" />
             </MenuButton>
           )}
           {props.canModerate && props.onToggleLock && (

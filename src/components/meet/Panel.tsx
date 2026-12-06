@@ -7,10 +7,12 @@ interface PanelProps {
   closeLabel: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Override the footer chrome when it hosts a custom drawer. */
+  footerClassName?: string;
 }
 
 /** Shared side-panel shell for chat and participants. */
-export function Panel({ title, onClose, closeLabel, children, footer }: PanelProps) {
+export function Panel({ title, onClose, closeLabel, children, footer, footerClassName }: PanelProps) {
   return (
     <aside
       className="flex h-full w-full flex-col border-s border-[var(--meet-line)] bg-[var(--meet-surface)] text-[var(--meet-text)]"
@@ -28,7 +30,11 @@ export function Panel({ title, onClose, closeLabel, children, footer }: PanelPro
         </button>
       </header>
       <div className="flex-1 overflow-y-auto px-3 py-3">{children}</div>
-      {footer && <div className="sabeel-safe-bottom border-t border-[var(--meet-line)] px-3 pt-3">{footer}</div>}
+      {footer && (
+        <div className={footerClassName ?? 'sabeel-safe-bottom border-t border-[var(--meet-line)] px-3 pt-3'}>
+          {footer}
+        </div>
+      )}
     </aside>
   );
 }

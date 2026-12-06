@@ -405,9 +405,14 @@
    tile flashes. Only short, functional transitions remain. */
 .sabeel-aurora-a,
 .sabeel-aurora-b,
-.sabeel-tile-in::after,
-.sabeel-tile-in {
+.sabeel-tile-in::after {
   display: none;
+}
+
+/* Calm mode drops the entrance animation, never the element itself: hiding
+   .sabeel-tile-in also hid every participant and admission row. */
+.sabeel-tile-in {
+  animation: none;
 }
 
 .sabeel-glow,

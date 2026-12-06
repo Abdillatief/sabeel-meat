@@ -62,7 +62,6 @@ import {
   openDesktopPip,
   type DesktopPipSession,
 } from '../services/desktopPip';
-import { AdmissionsPanel } from '../components/meet/AdmissionsPanel';
 import { ChatPanel } from '../components/meet/ChatPanel';
 import { DemoStage } from '../components/meet/DemoStage';
 import { JoinGate } from '../components/meet/JoinGate';
@@ -91,7 +90,7 @@ import {
 } from '../services/meetingPreferences';
 
 
-type PanelName = 'chat' | 'participants' | 'admissions' | null;
+type PanelName = 'chat' | 'participants' | null;
 
 const DESKTOP_PIP_SUPPORTED = isDesktopPipSupported();
 
@@ -372,6 +371,14 @@ export function MeetPage() {
     ? Boolean((meeting as unknown as { presenter: boolean }).presenter)
     : false;
   const canEditBoard = access.canModerate || presenter;
+  // Chat moderation exists only in the P2P backend, so the controls stay hidden
+  // in the other media modes instead of appearing as dead buttons.
+  const chatModeration = meeting as {
+    deleteMessage?: (id: string) => Promise<void>;
+    clearMessages?: () => Promise<void>;
+    setChatHistoryVisible?: (visible: boolean) => Promise<void>;
+    chatHistoryVisibleForStudents?: boolean;
+  };
   const cameraPresentation = IS_NATIVE_MEDIA && needsCameraPresentation();
   const speakerActivity = useSpeakerActivity(
     meeting.participants,
@@ -535,8 +542,8 @@ export function MeetPage() {
     access.uid
   );
 
-  // One overlay at a time. Chat/participants/admissions and the whiteboard are
-  // both full sheets on a phone, so opening one must close the other.
+  // One overlay at a time. Chat/participants and the whiteboard are both full
+  // sheets on a phone, so opening one must close the other.
   const openPanel = useCallback(
     (next: PanelName) => {
       setPanel(next);
@@ -554,10 +561,11 @@ export function MeetPage() {
     void board.toggleOpen();
   }, [board.open, board.toggleOpen]);
 
-  // A new waiting request pulls the teacher straight into the admissions panel.
+  // A new waiting request pulls the teacher straight into the participants
+  // panel, where the requests drawer is already sliding open.
   useEffect(() => {
     if (waitingAlerts.unseen > lastUnseenRef.current && access.canModerate) {
-      openPanel('admissions');
+      openPanel('participants');
     }
     lastUnseenRef.current = waitingAlerts.unseen;
   }, [waitingAlerts.unseen, access.canModerate, openPanel]);
@@ -1184,7 +1192,7 @@ export function MeetPage() {
                 transition={{ duration: 0.18, ease: 'easeOut' }}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => event.stopPropagation()}
-                className="absolute inset-x-0 bottom-0 flex max-h-[78%] w-full flex-col overflow-hidden rounded-t-2xl border-t border-[var(--meet-line)] shadow-2xl sm:inset-y-0 sm:end-0 sm:start-auto sm:max-h-none sm:w-[320px] sm:rounded-none sm:border-t-0 lg:w-[340px]"
+                className="absolute inset-x-0 bottom-0 flex h-[78%] w-full flex-col overflow-hidden rounded-t-2xl border-t border-[var(--meet-line)] shadow-2xl sm:inset-y-0 sm:end-0 sm:start-auto sm:h-full sm:w-[320px] sm:rounded-none sm:border-t-0 lg:w-[340px]"
               >
                 {panel === 'chat' ? (
                   <ChatPanel
@@ -1195,10 +1203,18 @@ export function MeetPage() {
                       return meeting.sendMessage(text);
                     }}
                     onClose={() => setPanel(null)}
+                    canModerate={access.canModerate}
+                    onDeleteMessage={chatModeration.deleteMessage}
+                    onClearChat={chatModeration.clearMessages}
+                    historyVisibleForStudents={chatModeration.chatHistoryVisibleForStudents !== false}
+                    onToggleHistoryVisibility={chatModeration.setChatHistoryVisible}
                   />
-                ) : panel === 'admissions' ? (
-                  <AdmissionsPanel
+                ) : (
+                  <ParticipantsPanel
                     language={language}
+                    participants={meeting.participants}
+                    role={meeting.effectiveRole}
+                    canModerate={access.canModerate}
                     entries={access.queue}
                     onApprove={(id) =>
                       runAction(() => access.approve(id), 'approve', true, `approve:${id}`)
@@ -1209,13 +1225,6 @@ export function MeetPage() {
                     onAdmitAll={() => runAction(() => access.admitAll())}
                     roomLocked={access.isLocked}
                     onToggleLock={() => runAction(() => access.setRoomLock(!access.isLocked))}
-                    onClose={() => setPanel(null)}
-                  />
-                ) : (
-                  <ParticipantsPanel
-                    language={language}
-                    participants={meeting.participants}
-                    role={meeting.effectiveRole}
                     onClose={() => setPanel(null)}
                     onKick={(id) =>
                       runAction(() => meeting.kickParticipant(id), 'kick', true, `kick:${id}`)
@@ -1303,7 +1312,6 @@ export function MeetPage() {
           collaboration={collaboration}
           canModerate={access.canModerate}
           pendingCount={access.queue.length}
-          admissionsOpen={panel === 'admissions'}
           roomLocked={access.isLocked}
           onToggleLock={() =>
             runAction(() =>
@@ -1315,11 +1323,6 @@ export function MeetPage() {
           boardOpen={board.open}
           soundEnabled={waitingAlerts.soundEnabled}
           onToggleSound={toggleSound}
-          onToggleAdmissions={() => {
-            playSound('click');
-            waitingAlerts.clearUnseen();
-            openPanel(panel === 'admissions' ? null : 'admissions');
-          }}
           onToggleBoard={toggleBoard}
           onReaction={(emoji) => {
             playSound('reaction');

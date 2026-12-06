@@ -12,6 +12,7 @@ import {
   query,
   setDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import {
@@ -210,6 +211,17 @@ export function useP2PMeeting({
   const [peerConnected, setPeerConnected] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [participants, setParticipants] = useState<JitsiParticipant[]>([]);
+  // Teacher choice, shared through meetRooms/{room}/settings/chat: whether
+  // students may see the messages that were already sent.
+  const [chatHistoryVisible, setChatHistoryVisibleFlag] = useState(true);
+  const [chatHiddenAt, setChatHiddenAt] = useState(0);
+  const visibleMessages = useMemo(
+    () =>
+      canModerate || chatHistoryVisible
+        ? messages
+        : messages.filter((message) => message.at >= chatHiddenAt),
+    [messages, canModerate, chatHistoryVisible, chatHiddenAt]
+  );
   const [effectiveRole, setEffectiveRole] = useState<Role>('student');
 
   const uidRef = useRef('');
@@ -1208,6 +1220,16 @@ export function useP2PMeeting({
         );
 
         unsubs.push(
+          onSnapshot(doc(db, 'meetRooms', roomName, 'settings', 'chat'), (snapshot) => {
+            const data = snapshot.data() as
+              | { historyVisibleForStudents?: boolean; hiddenAt?: number }
+              | undefined;
+            setChatHistoryVisibleFlag(data?.historyVisibleForStudents !== false);
+            setChatHiddenAt(Number(data?.hiddenAt || 0));
+          })
+        );
+
+        unsubs.push(
           onSnapshot(query(paths.commands, where('to', 'in', ['all', user.uid])), (snapshot) => {
             snapshot.forEach((item) => {
               const command = item.data() as RoomCommand;
@@ -1601,6 +1623,43 @@ export function useP2PMeeting({
     [paths.messages]
   );
 
+  const deleteMessage = useCallback(
+    async (messageId: string) => {
+      if (!canModerate) return;
+      await deleteDoc(doc(paths.messages, messageId));
+    },
+    [canModerate, paths.messages]
+  );
+
+  const clearMessages = useCallback(async () => {
+    if (!canModerate) return;
+    const snapshot = await getDocs(paths.messages);
+    let batch = writeBatch(db);
+    let pending = 0;
+    for (const item of snapshot.docs) {
+      batch.delete(item.ref);
+      pending += 1;
+      if (pending >= 400) {
+        await batch.commit();
+        batch = writeBatch(db);
+        pending = 0;
+      }
+    }
+    if (pending > 0) await batch.commit();
+  }, [canModerate, paths.messages]);
+
+  const setChatHistoryVisible = useCallback(
+    async (visible: boolean) => {
+      if (!canModerate) return;
+      await setDoc(
+        doc(db, 'meetRooms', roomName, 'settings', 'chat'),
+        { historyVisibleForStudents: visible, hiddenAt: visible ? 0 : Date.now() },
+        { merge: true }
+      );
+    },
+    [canModerate, roomName]
+  );
+
   const muteAll = useCallback(async () => {
     if (roleRef.current !== 'teacher') return;
     await addDoc(paths.commands, {
@@ -1750,7 +1809,11 @@ export function useP2PMeeting({
     presentationNotice,
     handRaised,
     participants,
-    messages,
+    messages: visibleMessages,
+    chatHistoryVisibleForStudents: chatHistoryVisible,
+    deleteMessage,
+    clearMessages,
+    setChatHistoryVisible,
     recording: false,
     effectiveRole,
     roomName,
