@@ -19,13 +19,27 @@
 
 - **الرابط العام:** `https://sabeel-meat.sabeelacademy8.workers.dev/` — مضاف في Firebase Authorized domains.
 - مثال غرفة: `https://sabeel-meat.sabeelacademy8.workers.dev/meet/<slug>` (الـ slug بيتولد من `/rooms`).
-- Cloudflare Worker `sabeel-meat` بقى **static-only** (بدون `main` / Worker API / token server). نشر تحديث:
-  ```powershell
-  $env:CLOUDFLARE_API_TOKEN='<workers-edit-token>'
-  $env:CLOUDFLARE_ACCOUNT_ID='8b6ea34b83fa9a370f3b71ff09da6925'
-  npx wrangler deploy --name sabeel-meat
-  # أو: npm run deploy  (بعد ضبط المتغيرين السابقين)
+- Cloudflare Worker `sabeel-meat` بيخدم الموقع المبني (`dist`) + نقطة `/api/turn`. نشر تحديث:
+  ```bash
+  npm run deploy   # build + wrangler deploy
   ```
+- **تحميل تطبيق أندرويد:** زر صغير في بوابة الدخول والميتينج ولوحة التحكم بينزّل `/sabeel-meet.apk`
+  (نسخة الويب جوّه WebView). `npm run build` بينسخ الـ APK من جذر المشروع لـ `public/` و`dist/`
+  تلقائياً، والـ Worker بيرجع 404 لو الملف مش موجود بدل ما يبعت صفحة HTML باسم `.apk`.
+
+### قبل الانطلاق — قائمة قصيرة
+
+1. Firebase → Authentication → Sign-in method: **Anonymous** مفعّل (الطالب بيدخل باسم فقط).
+2. Firebase → Authentication → Settings: `sabeel-meat.sabeelacademy8.workers.dev` في Authorized domains.
+3. قواعد Firestore منشورة من `deploy/firebase/firestore.rules` (تمنع أي قراءة لـ `meetConfig`).
+4. حساب المعلم: `users/<UID>.role = teacher` أو موافقة من `/admin`.
+5. **الريلاي للشبكات المفلترة** (اختياري، موصى به): Cloudflare → Realtime → TURN → Create key، وبعدين
+   ```bash
+   npm run turn:setup   # بيسأل عن Key ID وAPI token ويخزنهم أسرار على الـ Worker
+   ```
+   وافتح `/admin` → «اختبار الريلاي» لحد ما يظهر «الريلاي شغال». المجاني 1,000 جيجا خروج شهرياً
+   (حوالي 25 ألف ساعة صوت 1:1)، بعدها $0.05/GB. بديل: `TURN_URL` + `TURN_USERNAME` + `TURN_CREDENTIAL`.
+6. تطبيق أندرويد (اختياري): `npm run apk` يبني APK جديد ويحطه في جذر المشروع و`public/`.
 
 ### تنبيه طلبات الانضمام
 - المعلم (صاحب الغرفة) بيسمع **نغمة تنبيه** ويشوف بطاقة عائمة في أي صفحة لما طالب يبعت طلب انضمام جديد.
@@ -46,7 +60,7 @@
 ### الموبايل: أسباب العقبات واللي اتعمل
 - **الصلاحيات:** معاينة الكاميرا في «بوابة الدخول» بتتبدأ بضغطة من الطالب مش عند تحميل الصفحة؛ iOS Safari بيرفض `getUserMedia` من غير gesture. المايك والكاميرا بيُطلبوا بالترتيب (مش `Promise.all`) مع إعادة محاولة قصيرة، لأن الجوال بيرفض فتح جهازين في نفس اللحظة. لو الإذن اترفض نهائياً، رسالة واضحة بتقول افتح إعدادات الموقع في المتصفح واسمح بالإذن.
 - **انقطاع الصوت:** جريان الحضور كل ثوانٍ كان بيعمل MediaStreams جديدة لكل مشارك، فعنصر `<audio>` كان يتفصل ويعمل `play()` من جديد — اتصلح بتثبيت نفس الـ stream طول ما المسارات متغيرة. كمان فيه زر «اضغط لتشغيل صوت الغرفة» لو المتصفح منع التشغيل التلقائي.
-- **الخروج للتطبيقات التانية:** متصفحات الموبايل (خصوصاً Safari على iOS) بتعلّق الكاميرا والصوت إجبارياً لما التبويب يروح الخلفية — ده سلوك نظام مش ممكن كود الويب يمنعه. التطبيق بيعمل Wake Lock + MediaSession على أندرويد، وبيعيد فتح المسارات وإعادة تشغيل الصوت فور الرجوع. **مسار APK اتشال من المنصة (PWA فقط):** متصفح الموبايل بيوقف الكاميرا/الصوت لما التبويب يروح الخلفية، وده حد نظام مش بيتخطاه الويب.
+- **الخروج للتطبيقات التانية:** متصفحات الموبايل (خصوصاً Safari على iOS) بتعلّق الكاميرا والصوت إجبارياً لما التبويب يروح الخلفية — ده سلوك نظام مش ممكن كود الويب يمنعه. التطبيق بيعمل Wake Lock + MediaSession على أندرويد، وبيعيد فتح المسارات وإعادة تشغيل الصوت فور الرجوع. **تطبيق أندرويد (APK):** التطبيق بيلف نفس الموقع في WebView، ونسخة الويب بتتحدّث تلقائياً من غير تحديث التطبيق؛ لكن لما المستخدم يروح لتطبيق تاني النظام نفسه بيوقف الكاميرا/الصوت، وده حد نظام مش بيتخطاه الويب ولا WebView.
 - **التضمين في iframe:** لازم يبقى فيه `allow="camera; microphone; display-capture; autoplay; fullscreen"` على الـ iframe (زي `mobile-preview.html`)، وإلا المتصفح هيمنع الأجهزة.
 
 ### تسجيل الدخول بـ Google

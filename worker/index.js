@@ -109,6 +109,22 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/')) return json({ error: 'not_found' }, 404);
+
+    if (url.pathname === '/sabeel-meet.apk') {
+      // The SPA fallback answers every missing path with index.html and the
+      // _headers file forces the APK content type, so a build without the file
+      // used to hand the student a 2 KB HTML page saved as .apk. Fail loudly.
+      const asset = await env.ASSETS.fetch(request);
+      const type = asset.headers.get('Content-Type') || '';
+      if (!asset.ok || type.includes('text/html')) {
+        return new Response('APK not included in this deployment', {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+      return asset;
+    }
+
     return env.ASSETS.fetch(request);
   },
 };
