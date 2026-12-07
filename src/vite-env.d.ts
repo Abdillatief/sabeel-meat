@@ -10,10 +10,6 @@ interface ImportMetaEnv {
   readonly VITE_LIVEKIT_URL?: string;
   /** Server-side token endpoint. Never put the API secret in a VITE_ variable. */
   readonly VITE_LIVEKIT_TOKEN_URL?: string;
-  /** Optional comma-separated TURN URLs. Leave unset to use the public fallback relay. */
-  readonly VITE_TURN_URL?: string;
-  readonly VITE_TURN_USERNAME?: string;
-  readonly VITE_TURN_CREDENTIAL?: string;
 }
 
 interface ImportMeta {

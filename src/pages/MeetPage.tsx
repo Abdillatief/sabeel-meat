@@ -1079,6 +1079,13 @@ export function MeetPage() {
               presenter={'presenter' in meeting ? Boolean(meeting.presenter) : false}
               mediaError={(meeting as { mediaError?: string | null }).mediaError}
               peerConnected={Boolean((meeting as { peerConnected?: boolean }).peerConnected)}
+              connectionTrouble={Boolean(
+                (meeting as { connectionTrouble?: boolean }).connectionTrouble
+              )}
+              turnConfigured={
+                (meeting as { turnConfigured?: boolean }).turnConfigured
+              }
+              isModerator={access.canModerate}
               speakerActivity={speakerActivity}
               spotlightUid={
                 (meeting as { spotlightUid?: string | null }).spotlightUid ?? null

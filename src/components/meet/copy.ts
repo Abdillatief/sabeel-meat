@@ -184,6 +184,10 @@ const ar = {
   duplicateTab: 'الغرفة مفتوحة في تاب تاني على نفس المتصفح. اقفل التاب التاني عشان الصوت والمايك يشتغلوا.',
   tooManyParticipants: 'الغرفة فيها أكتر من ٨ مشاركين — الجودة هتقل، الأفضل تقسيم الفصل.',
   networkSlow: 'الاتصال المباشر متأخر. شبكة الفلتر ممكن تمنع الصوت — اطلب من المعلم إعداد TURN.',
+  networkSlowHint: 'لو الرسالة دي بتتكرر، اطلب من المعلم إعداد TURN من لوحة الإدارة.',
+  networkBlockedTeacher:
+    'الاتصال بالطالب ما اكتملش. غالباً شبكة مفلترة (مدرسة/شركة/شبكة موبايل) بتمنع الاتصال المباشر — اضبط TURN عشان الصوت يوصل.',
+  setupTurn: 'إعداد TURN',
   waitingSince: 'مستني منذ',
   minutesShort: 'دقيقة',
   dismiss: 'إغلاق',
@@ -410,6 +414,10 @@ const en: typeof ar = {
   duplicateTab: 'The room is open in another tab of this browser. Close the other tab so audio and microphone work.',
   tooManyParticipants: 'More than 8 participants are in this room — quality will drop; split the class.',
   networkSlow: 'The direct connection is slow. A filtered network can block audio — ask the teacher to configure TURN.',
+  networkSlowHint: 'If this keeps happening, ask the teacher to configure TURN from the admin panel.',
+  networkBlockedTeacher:
+    'The connection to the student never completed. A filtered network (school, office or mobile carrier) usually blocks the direct path — configure TURN so audio gets through.',
+  setupTurn: 'Configure TURN',
   waitingSince: 'Waiting for',
   minutesShort: 'min',
   dismiss: 'Dismiss',

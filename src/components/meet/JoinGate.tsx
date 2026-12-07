@@ -5,6 +5,7 @@ import type { JoinPreferences } from '../../services/meetingPreferences';
 import { isIOS, isInAppBrowser, isSecureMediaContext } from '../../services/mediaSupport';
 import { MEET_COPY } from './copy';
 import { MeetBrand } from './MeetBrand';
+import { DownloadAppButton } from '../ui/DownloadAppButton';
 import { playSound } from '../../services/sound';
 
 interface JoinGateProps {
@@ -177,7 +178,10 @@ export function JoinGate({ language, roomSlug, initialPrefs, mirror = true, onSu
     <div className="min-h-dvh bg-[var(--meet-canvas)] text-[var(--meet-text)] grid place-items-center p-4">
       <main className="w-full max-w-[440px]">
         <div className="rounded-[16px] border border-[var(--meet-line)] bg-[var(--meet-surface)] p-6 shadow-[var(--meet-shadow)] sm:p-8">
-          <MeetBrand />
+          <div className="flex items-start justify-between gap-3">
+            <MeetBrand />
+            <DownloadAppButton language={language} tone="meet" compact />
+          </div>
 
           <h1 className="mt-6 text-[26px] font-semibold leading-tight text-[var(--meet-text)]">
             {copy.joinTitle}

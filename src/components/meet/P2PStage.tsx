@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Hand,
   Loader2,
@@ -35,6 +36,12 @@ interface P2PStageProps {
   presenter: boolean;
   mediaError?: string | null;
   peerConnected?: boolean;
+  /** A peer is in the room but ICE never found a route (usually a blocked network). */
+  connectionTrouble?: boolean;
+  /** True when the server issued a relay for this session. */
+  turnConfigured?: boolean;
+  /** The room owner gets the actionable relay prompt, not "ask the teacher". */
+  isModerator?: boolean;
   speakerActivity?: SpeakerState;
   spotlightUid?: string | null;
   localUid?: string;
@@ -265,6 +272,9 @@ export function P2PStage({
   presenter,
   mediaError,
   peerConnected,
+  connectionTrouble = false,
+  turnConfigured,
+  isModerator = false,
   speakerActivity,
   spotlightUid,
   localUid,
@@ -313,7 +323,7 @@ export function P2PStage({
       setSlowConnect(false);
       return;
     }
-    const timer = window.setTimeout(() => setSlowConnect(true), 20000);
+    const timer = window.setTimeout(() => setSlowConnect(true), 12000);
     return () => window.clearTimeout(timer);
   }, [participants.length, peerConnected]);
 
@@ -475,9 +485,20 @@ export function P2PStage({
           </div>
         )}
 
-        {slowConnect && (
-          <div className="mx-auto max-w-md rounded-[10px] border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-center text-[11px] font-medium leading-relaxed text-amber-700 dark:text-amber-300">
-            {copy.networkSlow}
+        {(slowConnect || connectionTrouble) && (
+          <div className="mx-auto w-full max-w-md rounded-[10px] border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-center text-[11px] font-medium leading-relaxed text-amber-700 dark:text-amber-300">
+            <p>{isModerator ? copy.networkBlockedTeacher : copy.networkSlow}</p>
+            {!isModerator && turnConfigured === false && (
+              <p className="mt-1 opacity-90">{copy.networkSlowHint}</p>
+            )}
+            {isModerator && (
+              <Link
+                to="/admin"
+                className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2.5 py-1 text-[10px] font-bold text-amber-800 hover:bg-amber-500/30 dark:text-amber-200"
+              >
+                {copy.setupTurn}
+              </Link>
+            )}
           </div>
         )}
 

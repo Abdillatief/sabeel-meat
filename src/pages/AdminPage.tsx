@@ -16,6 +16,11 @@ import { useApp } from '../context/AppContext';
 import { isAdminRole } from '../services/roles';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import {
+  fetchTurnSettings,
+  probeRelay,
+  type TurnSettings,
+} from '../services/turnRelay';
 
 interface RequestDoc {
   uid: string;
@@ -37,6 +42,19 @@ const UI = {
     back: 'العودة للوحة التحكم',
     attendance: 'تقرير الحضور',
     recordings: 'سجل التسجيلات',
+    turnTitle: 'ريلاي TURN لصوت الطلاب على الشبكات المفلترة',
+    turnHint:
+      'بيانات الريلاي متخزنة كأسرار على السيرفر (Cloudflare Worker) — مش في قاعدة البيانات ولا في كود المتصفح. السيرفر بيدي كل مشارك بيانات مؤقتة بعد التحقق من جلسته، فأي حد بره الحصة مش يقدر يقرأها.',
+    turnStatusConfigured: 'مضبوط على السيرفر',
+    turnStatusMissing: 'مش مضبوط — اتصال مباشر بس',
+    turnChecking: 'جارٍ التحقق...',
+    turnTest: 'اختبار الريلاي',
+    turnTesting: 'جارٍ الاختبار...',
+    turnRelayOk: 'الريلاي شغال — اتلقى مسار relay.',
+    turnRelayMissing: 'ملقيناش مسار relay. راجع مفاتيح TURN أو بيانات الريلاي.',
+    turnSetupHint:
+      'لتفعيله: اعمل مفتاح TURN من Cloudflare (Realtime ← TURN) وبعدها شغّل الأوامر دي مرة واحدة من مجلد المشروع:',
+    turnSetupStatic: 'أو سجّل ريلاي جاهز (coturn / Metered):',
   },
   en: {
     title: 'Teacher approvals',
@@ -48,6 +66,19 @@ const UI = {
     back: 'Back to dashboard',
     attendance: 'Attendance report',
     recordings: 'Recordings',
+    turnTitle: 'TURN relay for audio on filtered networks',
+    turnHint:
+      'Relay credentials live only as server secrets on the Cloudflare Worker — never in the database or the browser bundle. Each participant receives a short-lived credential after their session is verified, so nobody outside the lesson can read it.',
+    turnStatusConfigured: 'Configured on the server',
+    turnStatusMissing: 'Not configured — direct connections only',
+    turnChecking: 'Checking...',
+    turnTest: 'Test relay',
+    turnTesting: 'Testing...',
+    turnRelayOk: 'Relay works — a relay candidate was received.',
+    turnRelayMissing: 'No relay candidate. Check the TURN key or relay credentials.',
+    turnSetupHint:
+      'To enable it: create a TURN key in Cloudflare (Realtime → TURN) and run these once from the project folder:',
+    turnSetupStatic: 'Or register a ready relay (coturn / Metered):',
   },
 };
 
@@ -57,6 +88,11 @@ export function AdminPage() {
   const [requests, setRequests] = useState<RequestDoc[]>([]);
   const [error, setError] = useState('');
   const isAdmin = isAdminRole(user?.role, firebaseUser?.uid);
+  // Server-issued relay. This screen only shows whether it is configured and
+  // tests it; the credentials themselves never pass through Firestore.
+  const [turn, setTurn] = useState<TurnSettings | null>(null);
+  const [turnLoaded, setTurnLoaded] = useState(false);
+  const [turnProbe, setTurnProbe] = useState<'idle' | 'running' | 'relay' | 'missing'>('idle');
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -81,6 +117,41 @@ export function AdminPage() {
     );
     return unsubscribe;
   }, [isAdmin, copy.error]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    void fetchTurnSettings({ force: true, timeoutMs: 6000 }).then((saved) => {
+      if (cancelled) return;
+      setTurn(saved);
+      setTurnLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
+
+  const testTurn = async () => {
+    setTurnProbe('running');
+    const saved = await fetchTurnSettings({ force: true, timeoutMs: 8000 });
+    setTurn(saved);
+    setTurnLoaded(true);
+    if (!saved) {
+      setTurnProbe('missing');
+      return;
+    }
+    const result = await probeRelay(saved);
+    setTurnProbe(result.relay ? 'relay' : 'missing');
+  };
+
+  const turnStatus =
+    turnProbe === 'running'
+      ? copy.turnTesting
+      : turnProbe === 'relay'
+        ? copy.turnRelayOk
+        : turnProbe === 'missing'
+          ? copy.turnRelayMissing
+          : '';
 
   const decide = async (target: RequestDoc, approved: boolean) => {
     setError('');
@@ -163,6 +234,50 @@ export function AdminPage() {
           ))}
         </div>
       )}
+
+      <Card padding="lg" className="space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-[#0B0F15] dark:text-white">{copy.turnTitle}</h2>
+          <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            {copy.turnHint}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`rounded-md px-2 py-1 text-[11px] font-bold ${
+              !turnLoaded
+                ? 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300'
+                : turn
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+            }`}
+          >
+            {!turnLoaded
+              ? copy.turnChecking
+              : turn
+                ? copy.turnStatusConfigured
+                : copy.turnStatusMissing}
+          </span>
+          <Button size="sm" variant="secondary" onClick={() => void testTurn()}>
+            {copy.turnTest}
+          </Button>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">{turnStatus}</span>
+        </div>
+        {turnLoaded && !turn && (
+          <div className="rounded-[10px] border border-slate-200 p-3 text-[11px] leading-relaxed text-slate-500 dark:border-slate-700 dark:text-slate-400">
+            <p>{copy.turnSetupHint}</p>
+            <pre
+              dir="ltr"
+              className="mt-1.5 overflow-x-auto rounded-md bg-slate-900 p-2 text-[10px] leading-relaxed text-slate-100"
+            >{`npx wrangler secret put TURN_KEY_ID\nnpx wrangler secret put TURN_KEY_API_TOKEN`}</pre>
+            <p className="mt-2">{copy.turnSetupStatic}</p>
+            <pre
+              dir="ltr"
+              className="mt-1.5 overflow-x-auto rounded-md bg-slate-900 p-2 text-[10px] leading-relaxed text-slate-100"
+            >{`npx wrangler secret put TURN_URL\nnpx wrangler secret put TURN_USERNAME\nnpx wrangler secret put TURN_CREDENTIAL`}</pre>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

@@ -33,6 +33,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { LanguageCode, MeetingRole } from '../../services/jitsi/types';
+import { DownloadAppButton } from '../ui/DownloadAppButton';
 import { MEET_COPY } from './copy';
 
 interface ToolButtonProps {
@@ -438,6 +439,8 @@ export function MeetToolbar(props: MeetToolbarProps) {
             <PictureInPicture2 className="w-[18px] h-[18px]" />
           </ToolButton>
         )}
+
+        <DownloadAppButton language={props.language} tone="meet" />
 
         <ToolButton
           label={copy.moreOptions}

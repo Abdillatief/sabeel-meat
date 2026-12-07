@@ -1,9 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sabeel-meat",
+  "main": "worker/index.js",
   "compatibility_date": "2026-11-14",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application"
+  },
+  "vars": {
+    "FIREBASE_WEB_API_KEY": "AIzaSyDG-2Ujc8NclbVSInBij7wVxweuBD4PNG0"
   }
 }

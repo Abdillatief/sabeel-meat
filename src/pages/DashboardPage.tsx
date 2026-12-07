@@ -24,6 +24,7 @@ import {
   getFirestoreErrorMessage,
 } from '../i18n/translations';
 import { Card } from '../components/ui/Card';
+import { DownloadAppButton } from '../components/ui/DownloadAppButton';
 import { Button } from '../components/ui/Button';
 import { Avatar } from '../components/ui/Avatar';
 import { Modal } from '../components/ui/Modal';
@@ -286,6 +287,7 @@ export function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <DownloadAppButton language={language} />
           <Button
             variant="secondary"
             size="md"

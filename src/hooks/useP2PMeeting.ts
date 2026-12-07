@@ -34,6 +34,11 @@ import type { MediaEffectSettings } from '../services/meetingPreferences';
 import { applyNoiseCancel, processVideoTrack } from '../services/mediaEffects';
 import { isAppAway } from '../services/meetingPresence';
 import {
+  buildIceServers,
+  fetchTurnSettings,
+  type TurnSettings,
+} from '../services/turnRelay';
+import {
   acquireScreenWakeLock,
   installMediaSession,
   refreshScreenWakeLock,
@@ -116,41 +121,11 @@ interface RemoteTracks {
   screenAudio?: MediaStreamTrack;
 }
 
-const env = import.meta.env;
-const TURN_URLS = String(env.VITE_TURN_URL || '')
-  .split(',')
-  .map((item) => item.trim())
-  .filter(Boolean);
-const TURN_USERNAME = String(env.VITE_TURN_USERNAME || '');
-const TURN_CREDENTIAL = String(env.VITE_TURN_CREDENTIAL || '');
-const ownTurnConfigured = Boolean(TURN_URLS.length && TURN_USERNAME && TURN_CREDENTIAL);
-
-// STUN alone fails behind symmetric NAT / mobile networks. A relay fallback is
-// required for real cross-network classes; no media is ever stored or played
-// through Firebase, and there is no always-on media server.
-const ICE_SERVERS: RTCIceServer[] = [
-  {
-    urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'],
-  },
-  ...(ownTurnConfigured
-    ? [
-        {
-          urls: TURN_URLS,
-          username: TURN_USERNAME,
-          credential: TURN_CREDENTIAL,
-        },
-      ]
-    : [
-        {
-          urls: [
-            'turn:openrelay.metered.ca:80',
-            'turn:openrelay.metered.ca:443?transport=tcp',
-          ],
-          username: 'openrelayproject',
-          credential: 'openrelayproject',
-        },
-      ]),
-];
+// A filtered school/carrier network can only carry the lesson through a relay.
+// The Worker issues one per session (see services/turnRelay), so a relay can be
+// added without rebuilding the app. STUN alone is used until then — the old
+// shared Open Relay credentials are dead and only delayed every connection.
+const RELAY_STALL_MS = 12_000;
 
 // Signals and presence are short-lived. Without these limits, a document from
 // a closed tab is replayed on the next join and corrupts a fresh negotiation
@@ -212,6 +187,11 @@ export function useP2PMeeting({
   const [mediaInterrupted, setMediaInterrupted] = useState(false);
   const [mutedByTeacher, setMutedByTeacher] = useState(false);
   const [peerConnected, setPeerConnected] = useState(false);
+  // A peer is in the room but ICE never found a route. Usually a filtered
+  // network that needs a relay, so the UI can name the cause instead of
+  // spinning forever.
+  const [connectionTrouble, setConnectionTrouble] = useState(false);
+  const [turnConfigured, setTurnConfigured] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [participants, setParticipants] = useState<JitsiParticipant[]>([]);
   // Teacher choice, shared through meetRooms/{room}/settings/chat: whether
@@ -268,6 +248,13 @@ export function useP2PMeeting({
   const restartOffersRef = useRef<Set<string>>(new Set());
   const disconnectTimersRef = useRef<Map<string, number>>(new Map());
   const restartPeerRef = useRef<(peerId: string) => void>(() => undefined);
+  const turnRef = useRef<TurnSettings | null>(null);
+  const stallTimersRef = useRef<Map<string, number>>(new Map());
+  // A failed connection is retried for as long as both people stay in the
+  // room. Delays grow so a blocked network never spins in a tight loop.
+  const reconnectTimersRef = useRef<Map<string, number>>(new Map());
+  const retryAttemptsRef = useRef<Map<string, number>>(new Map());
+  const queueReconnectRef = useRef<(peerId: string) => void>(() => undefined);
   const touchPresenceRef = useRef<() => void>(() => undefined);
   const signalQueueRef = useRef<Promise<void>>(Promise.resolve());
   const unsubsRef = useRef<Array<() => void>>([]);
@@ -450,6 +437,11 @@ export function useP2PMeeting({
   }, []);
 
   const dropPeer = useCallback((peerId: string, notify = false) => {
+    const stallTimer = stallTimersRef.current.get(peerId);
+    if (stallTimer !== undefined) {
+      window.clearTimeout(stallTimer);
+      stallTimersRef.current.delete(peerId);
+    }
     const pendingTimer = disconnectTimersRef.current.get(peerId);
     if (pendingTimer !== undefined) {
       window.clearTimeout(pendingTimer);
@@ -481,22 +473,57 @@ export function useP2PMeeting({
     );
     syncParticipants();
     if (notify && uidRef.current && !leavingRef.current) {
-      void addDoc(paths.signals, {
-        from: uidRef.current,
-        to: peerId,
-        type: 'reset',
-        createdAt: Date.now(),
-      } satisfies RoomSignal).catch(() => undefined);
-      queueMicrotask(() => reconnectRef.current());
+      queueReconnectRef.current(peerId);
     }
-  }, [paths.signals, syncParticipants]);
+  }, [syncParticipants]);
+
+  const queueReconnect = useCallback(
+    (peerId: string) => {
+      if (leavingRef.current || !uidRef.current) return;
+      if (reconnectTimersRef.current.has(peerId)) return;
+      const attempts = (retryAttemptsRef.current.get(peerId) || 0) + 1;
+      retryAttemptsRef.current.set(peerId, attempts);
+      // 0.8s, 1.6s, 3.2s … capped at 20s. There is no attempt limit: a student
+      // whose network recovers mid-lesson is picked up again automatically.
+      const delay = Math.min(20_000, 800 * 2 ** Math.min(attempts - 1, 5));
+      const timer = window.setTimeout(() => {
+        reconnectTimersRef.current.delete(peerId);
+        if (leavingRef.current || !presenceRef.current.has(peerId)) {
+          retryAttemptsRef.current.delete(peerId);
+          return;
+        }
+        // Drop the stale peer on both sides; the lower UID re-offers. A
+        // half-open peer would otherwise keep an old offer alive forever.
+        dropPeer(peerId, false);
+        void addDoc(paths.signals, {
+          from: uidRef.current,
+          to: peerId,
+          type: 'reset',
+          createdAt: Date.now(),
+        } satisfies RoomSignal).catch(() => undefined);
+        queueMicrotask(() => reconnectRef.current());
+      }, delay);
+      reconnectTimersRef.current.set(peerId, timer);
+    },
+    [dropPeer, paths.signals]
+  );
+  queueReconnectRef.current = queueReconnect;
+
+  const clearReconnectTimer = useCallback((peerId: string) => {
+    const timer = reconnectTimersRef.current.get(peerId);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      reconnectTimersRef.current.delete(peerId);
+    }
+    retryAttemptsRef.current.delete(peerId);
+  }, []);
 
   const ensurePeer = useCallback(
     (peerId: string, initiate: boolean): RTCPeerConnection => {
       const existing = pcsRef.current.get(peerId);
       if (existing) return existing;
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers: buildIceServers(turnRef.current) });
       const own = new Map<RTCRtpTransceiver, string>();
       if (initiate) {
         own.set(pc.addTransceiver('audio', { direction: 'sendrecv' }), 'audio');
@@ -567,8 +594,20 @@ export function useP2PMeeting({
         }, 4000);
         disconnectTimersRef.current.set(peerId, timer);
       };
+      const clearStallTimer = () => {
+        const timer = stallTimersRef.current.get(peerId);
+        if (timer !== undefined) {
+          window.clearTimeout(timer);
+          stallTimersRef.current.delete(peerId);
+        }
+      };
       const updateConnected = () => {
-        if (isConnected(pc)) clearDisconnectTimer();
+        if (isConnected(pc)) {
+          clearDisconnectTimer();
+          clearStallTimer();
+          clearReconnectTimer(peerId);
+          setConnectionTrouble(false);
+        }
         setPeerConnected(Array.from(pcsRef.current.values()).some(isConnected));
       };
       pc.onconnectionstatechange = () => {
@@ -583,9 +622,38 @@ export function useP2PMeeting({
       };
 
       pcsRef.current.set(peerId, pc);
+
+      // Direct connections finish in under a couple of seconds. One that is
+      // still gathering after 12s is stuck on a blocked path: restart ICE once
+      // (a cheap re-route) and only then rebuild the peer. Without this a
+      // filtered network sat on "connecting" forever.
+      const stallCheck = (stage: number) => {
+        stallTimersRef.current.delete(peerId);
+        const latest = pcsRef.current.get(peerId);
+        if (!latest) return;
+        if (isConnected(latest)) {
+          setConnectionTrouble(false);
+          return;
+        }
+        setConnectionTrouble(true);
+        if (stage === 0) {
+          restartPeerRef.current(peerId);
+          stallTimersRef.current.set(
+            peerId,
+            window.setTimeout(() => stallCheck(1), RELAY_STALL_MS)
+          );
+          return;
+        }
+        dropPeer(peerId, true);
+      };
+      stallTimersRef.current.set(
+        peerId,
+        window.setTimeout(() => stallCheck(0), RELAY_STALL_MS)
+      );
+
       return pc;
     },
-    [attachLocalTracks, dropPeer, paths.signals, syncParticipants]
+    [attachLocalTracks, dropPeer, paths.signals, syncParticipants, clearReconnectTimer]
   );
 
   const drainIce = useCallback((pc: RTCPeerConnection, peerId: string) => {
@@ -604,6 +672,10 @@ export function useP2PMeeting({
       // stuck forever after a single ICE failure.
       if (signal.type === 'reset') {
         dropPeer(signal.from, false);
+        // The peer that sent the reset dropped its side too. Only the lower
+        // UID sends offers, so this either re-offers at once or stays ready
+        // for that offer instead of waiting for a signal that never comes.
+        queueMicrotask(() => reconnectRef.current());
         return;
       }
 
@@ -692,6 +764,9 @@ export function useP2PMeeting({
     presenceRef.current.forEach((remote) => {
       const id = remote.uid;
       if (!id || uidRef.current >= id) return;
+      // A peer waiting out its backoff owns the next move; offering now would
+      // create a connection the scheduled retry drops a moment later.
+      if (reconnectTimersRef.current.has(id)) return;
       const pc = ensurePeer(id, true);
       if (offeredRef.current.has(id)) return;
       // After a completed negotiation the offerer's localDescription is still
@@ -1046,10 +1121,15 @@ export function useP2PMeeting({
 
         // Remove leftovers from closed tabs before listening for signals or
         // presence; otherwise stale offers/answers replay and break WebRTC.
-        const [oldSignals, oldPresence] = await Promise.all([
+        // The relay is read together with the cleanup so a slow Firestore adds
+        // no extra wait, and any peer created below already has it.
+        const [oldSignals, oldPresence, savedTurn] = await Promise.all([
           getDocs(query(paths.signals, where('to', '==', user.uid))).catch(() => null),
           getDocs(paths.participants).catch(() => null),
+          fetchTurnSettings(),
         ]);
+        turnRef.current = savedTurn;
+        setTurnConfigured(Boolean(savedTurn));
         oldSignals?.docs.forEach((item) => {
           if (!freshSignal(item.data() as RoomSignal)) void deleteDoc(item.ref).catch(() => undefined);
         });
@@ -1333,6 +1413,12 @@ export function useP2PMeeting({
       window.clearInterval(heartbeat);
       commandCleanupRef.current.forEach((timer) => window.clearTimeout(timer));
       commandCleanupRef.current = [];
+      stallTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      stallTimersRef.current.clear();
+      reconnectTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+      reconnectTimersRef.current.clear();
+      retryAttemptsRef.current.clear();
+      setConnectionTrouble(false);
       unsubs.forEach((unsubscribe) => unsubscribe());
       unsubsRef.current = [];
       pcsRef.current.forEach((pc) => {
@@ -1855,6 +1941,8 @@ export function useP2PMeeting({
     mediaError,
     mediaInterrupted,
     peerConnected,
+    connectionTrouble,
+    turnConfigured,
     mutedByTeacher,
     screenAudioOn,
     shareAudio: shareAudioRef.current,
