@@ -228,6 +228,10 @@ const ar = {
   awayAlert: 'خروج',
   awayHint: 'الطالب ساب شاشة التطبيق أو شغال PiP/بابل والميتينج لسه شغال',
   done: 'تم',
+  audioOutput: 'مخرج الصوت',
+  audioOutputDefault: 'السماعة الخارجية',
+  audioOutputHint: 'الصوت بيطلع من السماعة الخارجية — تقدر تحوّله للداخلية أو البلوتوث لو موصّل',
+  audioOutputChoose: 'اختيار مخرج الصوت',
 };
 
 const en: typeof ar = {
@@ -458,6 +462,10 @@ const en: typeof ar = {
   awayAlert: 'Away',
   awayHint: 'Student left the app screen or is in PiP/bubble while the meeting is still running',
   done: 'Done',
+  audioOutput: 'Sound output',
+  audioOutputDefault: 'Loudspeaker',
+  audioOutputHint: 'Sound plays on the loudspeaker — switch to the earpiece or a paired Bluetooth headset',
+  audioOutputChoose: 'Choose sound output',
 };
 
 export const MEET_COPY: Record<LanguageCode, typeof ar> = { ar, en };

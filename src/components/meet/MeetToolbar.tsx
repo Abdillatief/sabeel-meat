@@ -33,6 +33,15 @@ import {
   VolumeX,
 } from 'lucide-react';
 import type { LanguageCode, MeetingRole } from '../../services/jitsi/types';
+import {
+  applyAudioOutput,
+  canPickAudioOutput,
+  canSelectAudioOutput,
+  listAudioOutputs,
+  loadOutputPreference,
+  promptAudioOutput,
+  type AudioOutput,
+} from '../../services/audioOutput';
 import { DownloadAppButton } from '../ui/DownloadAppButton';
 import { MEET_COPY } from './copy';
 
@@ -94,6 +103,92 @@ interface MenuButtonProps {
   badge?: number;
   wide?: boolean;
   children: ReactNode;
+}
+
+/**
+ * Where the lesson sound comes out. The loudspeaker is the default; a student
+ * with wired earphones or a paired Bluetooth headset can move it here without
+ * leaving the lesson. Hidden when the browser cannot route audio outputs.
+ */
+function AudioOutputRow({ language }: { language: LanguageCode }) {
+  const copy = MEET_COPY[language];
+  const [devices, setDevices] = useState<AudioOutput[]>([]);
+  const [value, setValue] = useState(() => loadOutputPreference());
+
+  useEffect(() => {
+    if (!canPickAudioOutput()) return;
+    let alive = true;
+    const load = () => {
+      void listAudioOutputs().then((rows) => {
+        if (alive) setDevices(rows);
+      });
+    };
+    load();
+    // A headset plugged in or paired during the lesson shows up immediately.
+    const media = navigator.mediaDevices;
+    media?.addEventListener?.('devicechange', load);
+    return () => {
+      alive = false;
+      media?.removeEventListener?.('devicechange', load);
+    };
+  }, []);
+
+  const choices = devices.filter((device) => device.deviceId && device.deviceId !== 'default');
+  // Android lists almost nothing here; its system picker is the way to reach
+  // the earpiece or a paired Bluetooth headset.
+  const systemPicker = canSelectAudioOutput();
+  if (!systemPicker && (!canPickAudioOutput() || choices.length === 0)) return null;
+
+  return (
+    <div className="col-span-2 flex items-center gap-2 rounded-[8px] px-2.5 py-1.5">
+      <span className="grid h-5 w-5 shrink-0 place-items-center text-[var(--meet-muted)]">
+        <Volume2 className="h-4 w-4" />
+      </span>
+      {choices.length > 0 && (
+        <>
+          <label htmlFor="meet-audio-output" className="sr-only">
+            {copy.audioOutput}
+          </label>
+          <select
+            id="meet-audio-output"
+            value={value}
+            title={copy.audioOutputHint}
+            aria-label={copy.audioOutput}
+            onChange={(event) => {
+              const next = event.target.value;
+              setValue(next);
+              void applyAudioOutput(next);
+            }}
+            className="min-w-0 flex-1 cursor-pointer rounded-[6px] border border-[var(--meet-line)] bg-[var(--meet-surface-2)] px-1.5 py-1 text-[11px] font-medium text-[var(--meet-text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--meet-accent-line)]"
+          >
+            <option value="default">{copy.audioOutputDefault}</option>
+            {choices.map((device) => (
+              <option key={device.deviceId} value={device.deviceId}>
+                {device.label}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+      {systemPicker && (
+        <button
+          type="button"
+          title={copy.audioOutputHint}
+          aria-label={copy.audioOutputChoose}
+          onClick={() => {
+            void promptAudioOutput().then((picked) => {
+              if (!picked) return;
+              setValue(picked.deviceId);
+              void applyAudioOutput(picked.deviceId);
+            });
+          }}
+          className="min-w-0 flex-1 cursor-pointer truncate rounded-[6px] border border-[var(--meet-line)] bg-[var(--meet-surface-2)] px-2 py-1 text-[11px] font-medium text-[var(--meet-text)] hover:bg-[var(--meet-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--meet-accent-line)]"
+        >
+          {copy.audioOutputChoose}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** Labelled menu row — always shows its feature name, never a mystery icon. */
@@ -373,6 +468,7 @@ export function MeetToolbar(props: MeetToolbarProps) {
               </MenuButton>
             </>
           )}
+          <AudioOutputRow language={props.language} />
           <MenuButton label={copy.leaveMeeting} onClick={() => run(props.onLeave)} danger wide>
             <PhoneOff className="h-4 w-4" />
           </MenuButton>

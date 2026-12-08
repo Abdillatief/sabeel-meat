@@ -17,6 +17,7 @@ import { useApp } from '../context/AppContext';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { PageTransition } from '../components/ui/PageTransition';
+import { applyAudioOutput } from '../services/audioOutput';
 
 type SettingsTab = 'appearance' | 'av' | 'notifications' | 'account';
 
@@ -589,6 +590,9 @@ export function SettingsPage() {
                   value={settings.speakerId}
                   onChange={(e) => {
                     updateSettings({ speakerId: e.target.value });
+                    // Saved alone this choice used to do nothing; route the
+                    // lesson audio to the picked device too.
+                    void applyAudioOutput(e.target.value);
                     notifySaved();
                   }}
                   className="w-full px-3.5 py-2.5 rounded-[12px] bg-[#F7FAFC] dark:bg-[#0B0F15] border border-[#E3EAF2] dark:border-white/10 text-sm text-[#0B0F15] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#69B6FF]"

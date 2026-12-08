@@ -88,6 +88,7 @@ import {
   type JoinPreferences,
   type MediaEffectSettings,
 } from '../services/meetingPreferences';
+import { applyAudioOutput, loadOutputPreference } from '../services/audioOutput';
 import { selfHealInProgress } from '../services/selfHeal';
 
 
@@ -103,6 +104,12 @@ export function MeetPage() {
   const copy = MEET_COPY[language];
   const navigate = useNavigate();
   const waitingAlerts = useWaitingAlerts();
+
+  // Lesson audio starts on the device's loudspeaker. A headset the student
+  // picked in an earlier lesson is restored here, before the stage exists.
+  useEffect(() => {
+    void applyAudioOutput(loadOutputPreference());
+  }, []);
 
   const { identity, nameRequired, submitName } = useMeetingIdentity(roomSlug);
   const [panel, setPanel] = useState<PanelName>(null);
