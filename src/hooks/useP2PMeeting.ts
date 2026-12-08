@@ -34,6 +34,7 @@ import type { MediaEffectSettings } from '../services/meetingPreferences';
 import { applyNoiseCancel, processVideoTrack } from '../services/mediaEffects';
 import { isAppAway } from '../services/meetingPresence';
 import { reloadForSelfHeal } from '../services/selfHeal';
+import { isLocalRecordingActive } from '../services/localRecording';
 import {
   buildIceServers,
   fetchTurnSettings,
@@ -1991,7 +1992,10 @@ export function useP2PMeeting({
       if (
         peerConnectedRef.current ||
         document.visibilityState !== 'visible' ||
-        presenceRef.current.size === 0
+        presenceRef.current.size === 0 ||
+        // A recording owns the page: restarting it would cut the file and lose
+        // the lesson, which is far worse than a connection retry.
+        isLocalRecordingActive()
       ) {
         unconnectedSinceRef.current = Date.now();
         return;

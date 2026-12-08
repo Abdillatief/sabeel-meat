@@ -171,6 +171,15 @@ function drawFrame(session: ActiveRecording) {
   });
 }
 
+/**
+ * True while a lesson recording is running. A reload would drop the
+ * MediaRecorder mid-lesson and lose the file, so automatic recovery must never
+ * restart the page in this state.
+ */
+export function isLocalRecordingActive(): boolean {
+  return active !== null;
+}
+
 export function isLocalRecordingSupported(): boolean {
   return (
     typeof MediaRecorder !== 'undefined' &&
