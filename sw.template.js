@@ -78,7 +78,13 @@ self.addEventListener('fetch', (event) => {
       const cached = await cache.match(request);
       if (cached) return cached;
       const response = await fetch(request);
-      if (response.ok) cache.put(request, response.clone());
+      // Right after a deploy the edge can answer a brand-new chunk with the SPA
+      // fallback (index.html). Caching that HTML under a .js URL breaks the page
+      // on every later visit with a MIME error, so only real assets are stored.
+      const contentType = response.headers.get('content-type') || '';
+      if (response.ok && !contentType.includes('text/html')) {
+        cache.put(request, response.clone());
+      }
       return response;
     })()
   );
