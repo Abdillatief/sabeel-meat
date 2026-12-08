@@ -167,7 +167,10 @@ export function applyNoiseCancel(track: MediaStreamTrack | null, enabled: boolea
     .applyConstraints({
       noiseSuppression: enabled,
       echoCancellation: enabled,
-      autoGainControl: enabled,
+      // Automatic gain is a loudness control, not noise filtering: keep it on
+      // even when the teacher turns noise cancellation off, otherwise a quiet
+      // laptop mic reaches the student barely audible.
+      autoGainControl: true,
     })
     .catch(() => undefined);
 }

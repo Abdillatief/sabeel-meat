@@ -20,6 +20,7 @@ import type {
 } from '../../services/jitsi/types';
 import type { SpeakerState } from '../../hooks/useSpeakerActivity';
 import { resumeMediaElements } from '../../services/mediaResilience';
+import { playRemoteAudio } from '../../services/remoteAudio';
 import { MEET_COPY } from './copy';
 import { SpeakerBars } from './SpeakingIndicator';
 
@@ -115,19 +116,10 @@ function AudioSurface({ stream }: { stream: MediaStream }) {
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (audio.srcObject !== audioStream) audio.srcObject = audioStream;
-    audio.autoplay = true;
-    audio.muted = false;
-    audio.volume = 1;
-    void audio.play().catch(() => undefined);
+    // Boosted through WebAudio: a laptop mic reaches phones too quiet at the
+    // element's maximum volume.
+    return playRemoteAudio(audio, audioStream);
   }, [audioStream]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    return () => {
-      if (audio) audio.srcObject = null;
-    };
-  }, []);
 
   return (
     <audio

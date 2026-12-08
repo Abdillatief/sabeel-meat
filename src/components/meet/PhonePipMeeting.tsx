@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Mic, MicOff, PhoneOff, Video, VideoOff } from 'lucide-react';
 import type { JitsiParticipant, LanguageCode } from '../../services/jitsi/types';
+import { playRemoteAudio } from '../../services/remoteAudio';
 import { MEET_COPY } from './copy';
 
 interface PhonePipMeetingProps {
@@ -54,19 +55,12 @@ function PipSurface({ stream, mirror = true }: { stream: MediaStream; mirror?: b
 /** Keeping remote audio attached is essential when the full stage unmounts. */
 function PipAudio({ stream }: { stream: MediaStream }) {
   const ref = useRef<HTMLAudioElement | null>(null);
+  // Same boosted path as the stage, so the phone window is not quieter.
   useEffect(() => {
     const audio = ref.current;
     if (!audio) return;
-    if (audio.srcObject !== stream) audio.srcObject = stream;
-    void audio.play().catch(() => undefined);
+    return playRemoteAudio(audio, stream);
   }, [stream]);
-  useEffect(
-    () => () => {
-      const audio = ref.current;
-      if (audio) audio.srcObject = null;
-    },
-    []
-  );
   return <audio ref={ref} aria-hidden="true" style={{ display: 'none' }} />;
 }
 
