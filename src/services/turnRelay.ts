@@ -28,6 +28,40 @@ export function splitTurnUrls(value: string): string[] {
     .filter((item) => /^turns?:/i.test(item));
 }
 
+/** TLS/TCP on 443 first: the only path a school firewall usually allows. */
+function relayScore(url: string): number {
+  const tls = /^turns:/i.test(url);
+  const tcp = /transport=tcp/i.test(url);
+  const securePort = /:443(\?|$)/.test(url);
+  return (tls && tcp ? 4 : 0) + (securePort ? 2 : 0) + (tcp ? 1 : 0);
+}
+
+/**
+ * Providers hand out URL shapes the browser silently rejects, and Chrome
+ * collapses two entries that share host/port/transport — so an invalid
+ * `turns:` + UDP entry can hide the working `turns:` + TCP 443 allocation that
+ * is the only one a filtered network lets through. Keep valid, unique
+ * endpoints and put the firewall-proof one first.
+ */
+export function normaliseTurnUrls(value: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  splitTurnUrls(value).forEach((raw) => {
+    const tls = /^turns:/i.test(raw);
+    const transport =
+      (/[?&]transport=([a-z]+)/i.exec(raw)?.[1] || '').toLowerCase() || (tls ? 'tcp' : 'udp');
+    // TURN over TLS only runs over TCP; the browser refuses the UDP pairing.
+    if (tls && transport !== 'tcp') return;
+    if (transport !== 'tcp' && transport !== 'udp') return;
+    const host = raw.split('?')[0].replace(/^turns?:/i, '');
+    const key = `${host.toLowerCase()}|${tls ? 'tls' : 'turn'}|${transport}`;
+    if (!host || seen.has(key)) return;
+    seen.add(key);
+    out.push(`${tls ? 'turns:' : 'turn:'}${host}?transport=${transport}`);
+  });
+  return out.sort((a, b) => relayScore(b) - relayScore(a));
+}
+
 export function isCompleteTurnSettings(
   value: Partial<TurnSettings> | null | undefined
 ): value is TurnSettings {
@@ -93,8 +127,13 @@ export async function fetchTurnSettings(
   if (inflight) return inflight;
   inflight = requestTurn(timeoutMs)
     .then((settings) => {
-      cached = settings;
-      cachedAt = Date.now();
+      // Only a real credential is cached. Caching a miss used to give a student
+      // whose first lookup timed out on a slow school link no relay at all for
+      // the next ten minutes — the whole lesson.
+      if (settings) {
+        cached = settings;
+        cachedAt = Date.now();
+      }
       return settings;
     })
     .finally(() => {
@@ -110,12 +149,13 @@ export async function fetchTurnSettings(
  */
 export function buildIceServers(turn: TurnSettings | null | undefined): RTCIceServer[] {
   const servers: RTCIceServer[] = [{ urls: STUN_URLS }];
-  if (isCompleteTurnSettings(turn)) {
-    servers.push({
-      urls: splitTurnUrls(turn.urls),
-      username: turn.username.trim(),
-      credential: turn.credential.trim(),
-    });
+  const urls = turn ? normaliseTurnUrls(turn.urls) : [];
+  const username = String(turn?.username || '').trim();
+  const credential = String(turn?.credential || '').trim();
+  // An empty URL list would make the whole relay unusable, so it is only
+  // attached when a real, valid endpoint survived normalisation.
+  if (urls.length && username && credential) {
+    servers.push({ urls, username, credential });
   }
   return servers;
 }

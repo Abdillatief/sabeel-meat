@@ -637,7 +637,24 @@ export function useP2PMeeting({
         }
         setConnectionTrouble(true);
         if (stage === 0) {
-          restartPeerRef.current(peerId);
+          // The first relay lookup is capped at 2.5s and a school link often
+          // needs longer, which is exactly how a filtered network ends up with
+          // STUN only. Fetch it again before the retry, then rebuild.
+          void fetchTurnSettings({ force: true, timeoutMs: 6000 })
+            .then((saved) => {
+              if (saved) {
+                turnRef.current = saved;
+                setTurnConfigured(true);
+              }
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              const current = pcsRef.current.get(peerId);
+              if (current && current.signalingState !== 'stable' && !isConnected(current)) {
+                dropPeer(peerId, false);
+              }
+              restartPeerRef.current(peerId);
+            });
           stallTimersRef.current.set(
             peerId,
             window.setTimeout(() => stallCheck(1), RELAY_STALL_MS)
@@ -701,32 +718,44 @@ export function useP2PMeeting({
       }
 
       if (signal.type === 'offer' && signal.sdp) {
+        // A peer left half-negotiated (an answer that never reached
+        // Firestore, or a failed track attach) used to ignore every following
+        // offer forever, so the class sat on "connecting" while the teacher
+        // re-offered into the void. Rebuild it and answer this offer.
+        const wedged = pcsRef.current.get(signal.from);
+        if (wedged && wedged.signalingState !== 'stable') dropPeer(signal.from, false);
         const pc = ensurePeer(signal.from, false);
         if (pc.signalingState !== 'stable') return;
-        const incomingLabels = signal.labels || {};
-        remoteLabelsRef.current.set(signal.from, incomingLabels);
-        await pc.setRemoteDescription({ type: 'offer', sdp: signal.sdp });
-        // The answerer's transceivers are created by setRemoteDescription. Map
-        // them back to the offer's labels so it can send its own audio/video
-        // on the matching m-lines AND tell the offerer which m-line is screen.
-        const own = new Map<RTCRtpTransceiver, string>();
-        pc.getTransceivers().forEach((transceiver) => {
-          const label = transceiver.mid ? incomingLabels[transceiver.mid] : undefined;
-          if (label) own.set(transceiver, label);
-        });
-        txLabelsRef.current.set(signal.from, own);
-        attachLocalTracks(pc, signal.from);
-        drainIce(pc, signal.from);
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        await addDoc(paths.signals, {
-          from: uidRef.current,
-          to: signal.from,
-          type: 'answer',
-          sdp: answer.sdp,
-          labels: publishLabels(pc, signal.from),
-          createdAt: Date.now(),
-        } satisfies RoomSignal);
+        try {
+          const incomingLabels = signal.labels || {};
+          remoteLabelsRef.current.set(signal.from, incomingLabels);
+          await pc.setRemoteDescription({ type: 'offer', sdp: signal.sdp });
+          // The answerer's transceivers are created by setRemoteDescription. Map
+          // them back to the offer's labels so it can send its own audio/video
+          // on the matching m-lines AND tell the offerer which m-line is screen.
+          const own = new Map<RTCRtpTransceiver, string>();
+          pc.getTransceivers().forEach((transceiver) => {
+            const label = transceiver.mid ? incomingLabels[transceiver.mid] : undefined;
+            if (label) own.set(transceiver, label);
+          });
+          txLabelsRef.current.set(signal.from, own);
+          attachLocalTracks(pc, signal.from);
+          drainIce(pc, signal.from);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await addDoc(paths.signals, {
+            from: uidRef.current,
+            to: signal.from,
+            type: 'answer',
+            sdp: answer.sdp,
+            labels: publishLabels(pc, signal.from),
+            createdAt: Date.now(),
+          } satisfies RoomSignal);
+        } catch (error) {
+          // Never stay wedged: drop the peer and ask for a clean exchange.
+          console.error('P2P answer failed', error);
+          dropPeer(signal.from, true);
+        }
         return;
       }
 
@@ -789,11 +818,14 @@ export function useP2PMeeting({
             createdAt: Date.now(),
           } satisfies RoomSignal);
         } catch {
+          // An offer that never reached the peer would otherwise leave a
+          // localDescription that blocks every later attempt.
           offeredRef.current.delete(id);
+          dropPeer(id, true);
         }
       })();
     });
-  }, [ensurePeer, paths.signals, publishLabels]);
+  }, [dropPeer, ensurePeer, paths.signals, publishLabels]);
   reconnectRef.current = attemptOffers;
 
   // ICE restart is driven only by the lower UID, so both sides apply exactly
@@ -802,8 +834,31 @@ export function useP2PMeeting({
   const restartPeer = useCallback(
     (peerId: string) => {
       if (!uidRef.current) return;
-      const pc = pcsRef.current.get(peerId);
-      if (!pc || pc.signalingState !== 'stable') return;
+      let pc = pcsRef.current.get(peerId);
+      if (pc && pc.signalingState !== 'stable') {
+        const connected =
+          pc.connectionState === 'connected' || pc.iceConnectionState === 'connected';
+        if (!connected) {
+          // A wedged peer can never restart ICE; start from zero instead.
+          dropPeer(peerId, false);
+          pc = pcsRef.current.get(peerId);
+        }
+      }
+      if (!pc) {
+        if (uidRef.current < peerId) {
+          offeredRef.current.delete(peerId);
+          attemptOffers();
+        } else {
+          void addDoc(paths.signals, {
+            from: uidRef.current,
+            to: peerId,
+            type: 'restart-request',
+            createdAt: Date.now(),
+          } satisfies RoomSignal).catch(() => undefined);
+        }
+        return;
+      }
+      if (pc.signalingState !== 'stable') return;
       if (uidRef.current < peerId) {
         offeredRef.current.delete(peerId);
         restartOffersRef.current.add(peerId);
@@ -817,7 +872,7 @@ export function useP2PMeeting({
         } satisfies RoomSignal).catch(() => undefined);
       }
     },
-    [attemptOffers, paths.signals]
+    [attemptOffers, dropPeer, paths.signals]
   );
   restartPeerRef.current = restartPeer;
 

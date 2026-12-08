@@ -491,7 +491,7 @@ export function P2PStage({
             {!isModerator && turnConfigured === false && (
               <p className="mt-1 opacity-90">{copy.networkSlowHint}</p>
             )}
-            {isModerator && (
+            {isModerator && turnConfigured === false && (
               <Link
                 to="/admin"
                 className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-500/20 px-2.5 py-1 text-[10px] font-bold text-amber-800 hover:bg-amber-500/30 dark:text-amber-200"
