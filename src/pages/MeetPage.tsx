@@ -88,6 +88,7 @@ import {
   type JoinPreferences,
   type MediaEffectSettings,
 } from '../services/meetingPreferences';
+import { selfHealInProgress } from '../services/selfHeal';
 
 
 type PanelName = 'chat' | 'participants' | null;
@@ -280,6 +281,9 @@ export function MeetPage() {
   useEffect(() => {
     if (!isLiveMeeting) return;
     const warn = (event: BeforeUnloadEvent) => {
+      // The automatic recovery has to be able to restart the page on its own;
+      // a prompt here is what used to leave a stuck student stuck.
+      if (selfHealInProgress()) return;
       event.preventDefault();
       event.returnValue = '';
     };

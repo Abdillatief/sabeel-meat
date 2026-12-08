@@ -33,6 +33,7 @@ import type { MeetingStatus } from './useJitsiMeeting';
 import type { MediaEffectSettings } from '../services/meetingPreferences';
 import { applyNoiseCancel, processVideoTrack } from '../services/mediaEffects';
 import { isAppAway } from '../services/meetingPresence';
+import { reloadForSelfHeal } from '../services/selfHeal';
 import {
   buildIceServers,
   fetchTurnSettings,
@@ -131,6 +132,13 @@ const RELAY_STALL_MS = 12_000;
 // a closed tab is replayed on the next join and corrupts a fresh negotiation
 // (m-line order mismatch, stale answers, ghost participants).
 const SIGNAL_TTL_MS = 45_000;
+// A phone that froze its page, throttled its timers or lost its signaling
+// listener can sit on "connecting" for the whole lesson while the teacher only
+// sees a silent participant. Re-open the room from a clean state on our own:
+// a saved name means the page rejoins without anyone tapping anything.
+const SELF_HEAL_AFTER_MS = 75_000;
+const SELF_HEAL_COOLDOWN_MS = 180_000;
+const SELF_HEAL_KEY = 'sabeel_p2p_self_heal_at';
 const HEARTBEAT_MS = 10_000;
 const PRESENCE_TTL_MS = 45_000;
 // A command left in Firestore from an earlier lesson must never kick someone
@@ -187,10 +195,15 @@ export function useP2PMeeting({
   const [mediaInterrupted, setMediaInterrupted] = useState(false);
   const [mutedByTeacher, setMutedByTeacher] = useState(false);
   const [peerConnected, setPeerConnected] = useState(false);
+  const peerConnectedRef = useRef(false);
+  useEffect(() => {
+    peerConnectedRef.current = peerConnected;
+  }, [peerConnected]);
   // A peer is in the room but ICE never found a route. Usually a filtered
   // network that needs a relay, so the UI can name the cause instead of
   // spinning forever.
   const [connectionTrouble, setConnectionTrouble] = useState(false);
+  const unconnectedSinceRef = useRef(0);
   const [turnConfigured, setTurnConfigured] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [participants, setParticipants] = useState<JitsiParticipant[]>([]);
@@ -1963,6 +1976,44 @@ export function useP2PMeeting({
     },
     [paths.participants, restoreMyPresenterSeat]
   );
+
+  // Watches the worst case: someone is in the room, the lesson is live and the
+  // connection never forms. Nothing the student can do fixes a frozen page, so
+  // the app restarts itself instead of waiting for a reload that never comes.
+  // The anchor is a single timestamp read from refs, so a flapping participant
+  // list or a momentary "connecting" can never postpone it forever.
+  useEffect(() => {
+    if (status !== 'joined') return;
+    unconnectedSinceRef.current = Date.now();
+    const tick = () => {
+      // Connected, no visible peer, or the page is in the background: nothing
+      // to repair, so keep the anchor fresh.
+      if (
+        peerConnectedRef.current ||
+        document.visibilityState !== 'visible' ||
+        presenceRef.current.size === 0
+      ) {
+        unconnectedSinceRef.current = Date.now();
+        return;
+      }
+      if (Date.now() - unconnectedSinceRef.current < SELF_HEAL_AFTER_MS) return;
+      let lastHeal = 0;
+      try {
+        lastHeal = Number(sessionStorage.getItem(SELF_HEAL_KEY) || 0);
+      } catch {
+        lastHeal = 0;
+      }
+      if (Date.now() - lastHeal < SELF_HEAL_COOLDOWN_MS) return;
+      try {
+        sessionStorage.setItem(SELF_HEAL_KEY, String(Date.now()));
+      } catch {
+        // Private mode: the cooldown is lost, the reload still helps.
+      }
+      reloadForSelfHeal();
+    };
+    const timer = window.setInterval(tick, 5000);
+    return () => window.clearInterval(timer);
+  }, [status]);
 
   const hangup = useCallback(() => {
     leavingRef.current = true;
